@@ -33,7 +33,7 @@ import {
 } from "./plan-model";
 import { PersonAvatar, personName } from "@/components/person-avatar";
 
-export type PlanLayout = "columns" | "outline" | "files" | "prs" | "questions" | "patches";
+export type PlanLayout = "list" | "columns" | "outline" | "files" | "prs" | "questions" | "patches";
 
 function FilterMenu({
   label,
@@ -95,6 +95,7 @@ function Option({
 }
 
 const LAYOUT_LABEL: Record<PlanLayout, string> = {
+  list: "List",
   columns: "Columns",
   outline: "Outline",
   files: "Files",
@@ -337,6 +338,7 @@ export const PlanToolbar = forwardRef<
       filters.questions ? "questions" : null,
     ].filter(Boolean).length;
     const views: Array<[PlanLayout, string]> = [
+      ["list", "List"],
       ["columns", "Columns"],
       ["outline", "Outline"],
       ["files", fileCount > 0 ? `Files (${fileCount})` : "Files"],
@@ -472,9 +474,11 @@ export const PlanToolbar = forwardRef<
     >
       <Segmented<PlanLayout>
         label="Board layout"
+        className="max-w-full overflow-x-auto whitespace-nowrap"
         value={layout}
         onChange={onLayout}
         options={[
+          { value: "list", label: "List" },
           { value: "columns", label: "Columns" },
           { value: "outline", label: "Outline" },
           {

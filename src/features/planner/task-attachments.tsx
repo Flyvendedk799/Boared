@@ -19,7 +19,7 @@ export function TaskAttachments({
   return (
     <section className="flex flex-col gap-3" aria-labelledby={`files-${task.id}`}>
       <div className="flex items-baseline gap-2.5">
-        <h3 id={`files-${task.id}`} className="font-display text-[22px] leading-none">
+        <h3 tabIndex={-1} id={`files-${task.id}`} className="font-display text-[22px] leading-none">
           Attachments
         </h3>
         {files.length > 0 ? (

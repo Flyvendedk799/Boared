@@ -1,5 +1,14 @@
 import { Link } from "@tanstack/react-router";
-import { MoreHorizontal } from "lucide-react";
+import {
+  ChevronDown,
+  MessageSquare,
+  MoreHorizontal,
+  Paperclip,
+  SignalHigh,
+  SignalLow,
+  SignalMedium,
+  CircleAlert,
+} from "lucide-react";
 import type { PlanAttachmentWithUrl, TaskWithAgent } from "@/data";
 import { hasLivePullRequest } from "@/lib/plan-refs";
 import { cardFace, nestedOutlineCount, plainTitle } from "@/lib/board-view";
@@ -49,6 +58,12 @@ export function PlanTaskCard({
 }) {
   const livePr = hasLivePullRequest(task);
   const style = STATUS_STYLE[task.status];
+  const PriorityIcon = {
+    critical: CircleAlert,
+    high: SignalHigh,
+    medium: SignalMedium,
+    low: SignalLow,
+  }[task.priority];
   const done = task.status === "done";
   const face = cardFace(task.title);
   const outline = readTaskOutline(task.description);
@@ -76,8 +91,8 @@ export function PlanTaskCard({
     <div
       style={color ? { borderLeftColor: color } : undefined}
       className={cn(
-        "group/card flex flex-col overflow-hidden rounded-xl border bg-card shadow-sm transition-[border-color,box-shadow] hover:border-primary/50 hover:shadow-md",
-        color && "border-l-[5px]",
+        "group/card flex flex-col overflow-hidden rounded-lg border bg-card shadow-xs transition-[border-color,box-shadow] hover:border-primary/50 hover:shadow-sm",
+        color && "border-l-[3px]",
         dropActive && "border-primary ring-2 ring-primary/30",
       )}
     >
@@ -92,8 +107,8 @@ export function PlanTaskCard({
         </div>
       ) : null}
 
-      <div className="flex flex-col gap-2.5 p-3">
-        <div className="flex items-start gap-2.5">
+      <div className="flex flex-col gap-2 p-3 [overflow-wrap:anywhere]">
+        <div className="flex items-start gap-2">
           <button
             type="button"
             title={advanceTip(task.status)}
@@ -104,38 +119,30 @@ export function PlanTaskCard({
               onAdvance?.();
             }}
             className={cn(
-              "relative mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 p-0 text-[11px] font-semibold leading-none text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:h-7 max-md:w-7 max-md:before:absolute max-md:before:-inset-2 max-md:before:content-['']",
+              "relative mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border-2 p-0 text-[11px] font-semibold leading-none text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:h-7 max-md:w-7 max-md:before:absolute max-md:before:-inset-2 max-md:before:content-['']",
               style.border,
+              task.status === "backlog" && "border-dashed",
               done || task.status === "blocked" ? style.dot : "bg-transparent",
             )}
           >
-            {done ? "✓" : task.status === "blocked" ? "!" : ""}
+            {done ? (
+              "✓"
+            ) : task.status === "blocked" ? (
+              "!"
+            ) : task.status === "in_progress" ? (
+              <span className="size-2 rounded-full bg-warning [clip-path:inset(0_0_0_50%)]" />
+            ) : null}
           </button>
           <div className="min-w-0 flex-1">
             <h4
               className={cn(
-                "font-medium leading-snug",
+                "text-sm font-medium leading-snug max-md:text-[15px]",
                 done && "text-muted-foreground line-through",
               )}
               title={face.detail ? fullTitle : undefined}
             >
               {face.headline}
             </h4>
-            {canExpand && onToggleExpand ? (
-              <button
-                type="button"
-                className="mt-1 text-xs text-muted-foreground hover:text-foreground max-md:-mb-2 max-md:inline-flex max-md:min-h-10 max-md:items-center max-md:pr-4"
-                aria-expanded={expanded}
-                aria-label={`${expanded ? "Hide" : "Show"} detail for ${face.headline}`}
-                onMouseDown={(event) => event.stopPropagation()}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onToggleExpand();
-                }}
-              >
-                {expanded ? "Hide" : nestedCount > 0 ? `${nestedCount} nested` : "More"}
-              </button>
-            ) : null}
           </div>
           <CopyIdButton
             id={task.id}
@@ -159,26 +166,45 @@ export function PlanTaskCard({
           ) : null}
         </div>
 
-        {expanded && canExpand ? (
-          <div className="flex flex-col gap-1.5 pl-[30px] text-[13px] leading-snug">
-            {face.detail ? <p>{face.detail}</p> : null}
-            {outline.body ? (
-              <p className="whitespace-pre-wrap text-muted-foreground">{outline.body}</p>
-            ) : null}
-            {nestedCount > 0 ? <NestedOutline nodes={outline.nested} /> : null}
-          </div>
-        ) : null}
-
         <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-          <span className={cn("rounded-full px-2 py-0.5 text-foreground", style.chip)}>
+          <span className={cn("rounded-md px-1.5 py-0.5 font-medium text-foreground", style.chip)}>
             {style.label}
           </span>
-          <span className="flex items-center gap-1.5">
-            <span className={cn("h-1.5 w-1.5 rounded-full", PRIORITY_STYLE[task.priority].dot)} />
-            {task.priority}
+          <span
+            className="flex items-center gap-0.5"
+            title={`${PRIORITY_STYLE[task.priority].label} priority`}
+          >
+            <PriorityIcon
+              aria-hidden="true"
+              className={cn(
+                "size-4",
+                task.priority === "critical" && "text-destructive",
+                task.priority === "high" && "text-priority-high",
+              )}
+            />
+            {PRIORITY_STYLE[task.priority].label}
           </span>
           {task.complexity ? (
-            <span className="rounded-full border px-[7px] py-px">{task.complexity}</span>
+            <span className="rounded border px-1.5 py-px">{task.complexity}</span>
+          ) : null}
+          {canExpand && onToggleExpand ? (
+            <button
+              type="button"
+              className="ml-auto inline-flex items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground max-md:-my-2 max-md:min-h-10"
+              aria-expanded={expanded}
+              aria-label={`${expanded ? "Hide" : "Show"} detail for ${face.headline}`}
+              onMouseDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                onToggleExpand();
+              }}
+            >
+              <ChevronDown
+                aria-hidden="true"
+                className={cn("size-3.5", expanded && "rotate-180")}
+              />
+              {expanded ? "Hide" : nestedCount > 0 ? `${nestedCount} nested` : "Details"}
+            </button>
           ) : null}
           {questions.open > 0 ? (
             <span
@@ -198,6 +224,16 @@ export function PlanTaskCard({
             </span>
           ) : null}
         </div>
+
+        {expanded && canExpand ? (
+          <div className="flex flex-col gap-2 rounded-md bg-muted/50 p-2.5 text-[13px] leading-relaxed">
+            {face.detail ? <p>{face.detail}</p> : null}
+            {outline.body ? (
+              <p className="whitespace-pre-wrap text-muted-foreground">{outline.body}</p>
+            ) : null}
+            {nestedCount > 0 ? <NestedOutline nodes={outline.nested} /> : null}
+          </div>
+        ) : null}
 
         {tags.length > 0 ? (
           <div className="flex flex-wrap gap-1">
@@ -232,7 +268,7 @@ export function PlanTaskCard({
         ) : null}
 
         {hasFooter ? (
-          <div className="flex flex-wrap items-center gap-2 border-t pt-2 text-xs text-muted-foreground max-md:gap-x-3">
+          <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs text-muted-foreground max-md:gap-x-3">
             {task.assigned_agent_id ? (
               <span className="flex items-center gap-1.5">
                 <span
@@ -259,12 +295,14 @@ export function PlanTaskCard({
             ) : null}
             <span className="flex-1" />
             {attachments.length > 0 ? (
-              <span>
+              <span className="inline-flex items-center gap-1">
+                <Paperclip aria-hidden="true" className="size-3" />
                 {attachments.length} {attachments.length === 1 ? "file" : "files"}
               </span>
             ) : null}
             {notes > 0 ? (
-              <span>
+              <span className="inline-flex items-center gap-1">
+                <MessageSquare aria-hidden="true" className="size-3" />
                 {notes} {notes === 1 ? "note" : "notes"}
               </span>
             ) : null}

@@ -244,6 +244,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  localStorage.removeItem("planner.layout.me.plan-1");
   cleanup();
   for (const fn of Object.values(fns)) fn.mockClear();
 });
@@ -299,6 +300,29 @@ describe("PlanScreen", () => {
     expect(
       screen.getByRole("heading", { name: "Replace wizard with checklist" }),
     ).toBeInTheDocument();
+  });
+
+  it("groups work across sections, searches, and remembers List on return", async () => {
+    const user = userEvent.setup();
+    const screenView = renderScreen();
+    await user.click(await screen.findByRole("button", { name: "List" }));
+    const blocked = screen.getByRole("region", { name: "Blocked" });
+    await user.click(within(blocked).getByRole("button", { name: /Fix Safari/ }));
+    expect(screenView.onTaskChange).toHaveBeenCalledWith("t2");
+    await user.click(within(blocked).getByRole("button", { name: /Blocked/ }));
+    expect(within(blocked).queryByText("Fix Safari upload")).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Group by" }), "section");
+    const build = screen.getByRole("region", { name: "Build" });
+    expect(within(build).getByText("Fix Safari upload")).toBeInTheDocument();
+    await user.type(screen.getByRole("searchbox", { name: "Search tasks" }), "zzz");
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByText("Audit drop-off")).toBeInTheDocument();
+    screenView.unmount();
+    renderScreen();
+    expect(await screen.findByRole("button", { name: "List" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   it("searches task titles", async () => {
@@ -372,6 +396,27 @@ describe("PlanScreen", () => {
     await user.click(within(drawer).getByRole("button", { name: "Move to review" }));
     await waitFor(() =>
       expect(fns.updateTask).toHaveBeenCalledWith({ data: { taskId: "t1", status: "in_review" } }),
+    );
+  });
+
+  it("jumps between task sections and commits a title edit on Enter", async () => {
+    const user = userEvent.setup();
+    renderScreen("t1");
+    const drawer = within(await screen.findByRole("dialog"));
+    const nav = within(drawer.getByRole("navigation", { name: "Task sections" }));
+    await user.click(nav.getByRole("button", { name: "Steps 1/2" }));
+    expect(drawer.getByRole("heading", { name: "Sub-steps" })).toHaveFocus();
+    await user.click(nav.getByRole("button", { name: "Discussion 1" }));
+    expect(document.activeElement).toHaveAttribute("id", "discussion-t1");
+    await user.click(nav.getByRole("button", { name: "Overview" }));
+    expect(document.activeElement).toHaveAttribute("id", "overview-t1");
+    const title = drawer.getByLabelText("Task title");
+    await user.clear(title);
+    await user.type(title, "Review launch{Enter}");
+    await waitFor(() =>
+      expect(fns.updateTask).toHaveBeenCalledWith({
+        data: { taskId: "t1", title: "Review launch" },
+      }),
     );
   });
 

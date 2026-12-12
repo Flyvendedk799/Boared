@@ -146,7 +146,33 @@ describe("ClientPlanScreen", () => {
     expect(screen.getByRole("button", { name: "Send answer" })).toBeDisabled();
   });
 
-  it("lays the sections out as columns with the Danish summary and plain task cards", async () => {
+  it("keeps plan totals, section drafts and filters when switching layouts", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<ClientPlanScreen planId="plan-1" />);
+    expect(await screen.findByRole("button", { name: "List" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await user.click(screen.getByRole("button", { name: "Write a summary" }));
+    await user.type(screen.getByLabelText("Summary for Lancering"), "Draft");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Filter tasks" }), "answer");
+    expect(screen.queryByRole("heading", { name: "Lancering" })).toBeNull();
+    expect(screen.getByText("1 of 5 tasks completed")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Board" }));
+    expect(screen.getByRole("button", { name: "Board" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Sikkert login til Zenegy")).toBeVisible();
+    expect(screen.queryByText("Forbindelsen holder sig selv i gang")).toBeNull();
+    const search = screen.getByRole("searchbox");
+    await user.type(search, "HVOR");
+    expect(screen.getByText("Matching tasks: 1")).toBeVisible();
+    await user.type(search, "zzz");
+    expect(screen.getByText("No matching tasks")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByLabelText("Summary for Lancering")).toHaveValue("Draft");
+    expect(screen.getByText("Forbindelsen holder sig selv i gang")).toBeVisible();
+  });
+
+  it("lays the sections out as groups with the Danish summary and plain task cards", async () => {
     renderWithQuery(
       <PortalLanguageContext.Provider value="da">
         <ClientPlanScreen planId="plan-1" />

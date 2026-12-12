@@ -247,7 +247,7 @@ export function TaskSteps({ task, actions }: { task: TaskWithAgent; actions: Pla
   return (
     <section className="flex flex-col gap-2.5" aria-labelledby={`steps-${task.id}`}>
       <div className="flex items-baseline gap-2.5">
-        <h3 id={`steps-${task.id}`} className="font-display text-[22px] leading-none">
+        <h3 tabIndex={-1} id={`steps-${task.id}`} className="font-display text-[22px] leading-none">
           Sub-steps
         </h3>
         {progress.total > 0 ? (

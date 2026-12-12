@@ -27,7 +27,10 @@ import { EmptyState, PageHeader, ProgressBar, StatusPill } from "@/components/ap
 import { QueryState } from "@/components/query-state";
 import { useAuth } from "@/components/auth-provider";
 import { useServerAction } from "@/lib/use-server-action";
-import { CardActionsMenu, CardCorner } from "@/components/card-actions-menu";
+import { Search } from "lucide-react";
+import { usePortalText } from "@/hooks/use-portal-language";
+import { planStatusDa } from "@/lib/plan-client-view";
+import { CardActionsMenu } from "@/components/card-actions-menu";
 import { ClientVisibilityBadge } from "@/features/planner/client-visibility";
 import { CopyIdButton } from "@/features/planner/copy-id-button";
 import { PlanDeleteDialog } from "@/features/planner/plan-delete-dialog";
@@ -61,7 +64,14 @@ const PLAN_TONE = {
   archived: "default",
 } as const satisfies Record<PlanStatus, "default" | "info" | "warning" | "success">;
 
+function completion(plan: PlanListItem) {
+  return plan.task_count ? ((plan.done_task_count ?? 0) / plan.task_count) * 100 : 0;
+}
+
 function PlannerIndexPage() {
+  const t = usePortalText();
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState("recent");
   const navigate = useNavigate({ from: Route.fullPath });
   const { project: filterProjectId, create: openCreate } = Route.useSearch();
   const { workspaceId, isAdmin } = useAuth();
@@ -151,36 +161,55 @@ function PlannerIndexPage() {
   };
 
   const allRows = plans.data?.plans ?? [];
-  const rows =
+  const scoped =
     planView === "all"
       ? allRows
       : allRows.filter((plan) => plan.status !== "completed" && plan.status !== "archived");
+  const projectName = (plan: PlanListItem) =>
+    plan.project?.title ?? (plan.project_id ? projectById.get(plan.project_id) : null);
+  const query = search.trim().toLocaleLowerCase();
+  const rows = scoped.filter((plan) =>
+    [plan.title, projectName(plan)].some((value) => value?.toLocaleLowerCase().includes(query)),
+  );
+  // Filtering copies the server's most recently updated order without altering the query cache.
+  if (sort === "name") rows.sort((a, b) => a.title.localeCompare(b.title));
+  if (sort === "progress") rows.sort((a, b) => completion(b) - completion(a));
+  const resultCount = t(
+    pluralize(rows.length, "plan"),
+    rows.length + (rows.length === 1 ? " plan" : " planer"),
+  );
   const setProjectFilter = (project: string | undefined) =>
     void navigate({ search: (prev: PlannerSearch) => ({ ...prev, project }) });
 
   return (
     <>
       <PageHeader
-        title="AI Planner"
+        title={isAdmin ? "AI Planner" : t("Plans", "Planer")}
         description={
-          filterProjectName
-            ? `${pluralize(rows.length, "plan")} for ${filterProjectName} · tasks your team and agents work through together`
-            : `${pluralize(rows.length, "plan")} · tasks your team and agents work through together`
+          <span role="status">
+            {filterProjectName ? resultCount + " · " + filterProjectName : resultCount}
+          </span>
         }
         action={
           <>
-            <div role="group" aria-label="Plan status view" className="flex gap-1">
+            <div
+              role="group"
+              aria-label={t("Plan status view", "Planstatus")}
+              className="flex gap-1"
+            >
               <Button
+                aria-pressed={planView === "open"}
                 variant={planView === "open" ? "default" : "outline"}
                 onClick={() => setPlanView("open")}
               >
-                Open
+                {t("Open", "Åbne")}
               </Button>
               <Button
+                aria-pressed={planView === "all"}
                 variant={planView === "all" ? "default" : "outline"}
                 onClick={() => setPlanView("all")}
               >
-                All
+                {t("All", "Alle")}
               </Button>
             </div>
             {isAdmin ? <Button onClick={() => setIsCreating(true)}>New plan</Button> : null}
@@ -192,11 +221,11 @@ function PlannerIndexPage() {
         {(projects.data?.length ?? 0) > 0 ? (
           <div
             role="group"
-            aria-label="Filter by project"
+            aria-label={t("Filter by project", "Filtrér efter projekt")}
             className="no-scrollbar -mt-1 mb-5 flex flex-wrap gap-1.5 max-md:sticky max-md:top-[var(--mobile-topbar-h)] max-md:z-10 max-md:-mx-4 max-md:-mt-3 max-md:mb-3 max-md:flex-nowrap max-md:overflow-x-auto max-md:overscroll-x-contain max-md:border-b max-md:bg-background/95 max-md:px-4 max-md:py-2 max-md:backdrop-blur"
           >
             <FilterChip active={!filterProjectId} onClick={() => setProjectFilter(undefined)}>
-              All
+              {t("All projects", "Alle projekter")}
             </FilterChip>
             {(projects.data ?? [])
               .filter((project) => project.status !== "archived" || project.id === filterProjectId)
@@ -212,116 +241,182 @@ function PlannerIndexPage() {
           </div>
         ) : null}
 
+        <div className="mb-3 flex items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search
+              aria-hidden="true"
+              size={16}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              type="search"
+              aria-label={t("Search plans and projects", "Søg i planer og projekter")}
+              placeholder={t("Search plans and projects", "Søg i planer og projekter")}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              className="pl-9"
+            />
+          </div>
+          <Select value={sort} onValueChange={setSort}>
+            <SelectTrigger
+              aria-label={t("Sort plans by", "Sortér planer efter")}
+              className="w-auto gap-2"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="recent">{t("Last updated", "Senest opdateret")}</SelectItem>
+              <SelectItem value="name">{t("Name", "Navn")}</SelectItem>
+              <SelectItem value="progress">{t("Most complete", "Mest færdig")}</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
         <QueryState
           query={plans}
-          errorTitle="Couldn't load plans"
+          errorTitle={t("Couldn't load plans", "Kunne ikke hente planer")}
           empty={
-            <div className="rounded-[14px] border bg-card">
+            <div className="rounded-xl border bg-card">
               <EmptyState
-                title={filterProjectName ? `No plans for ${filterProjectName}` : "No AI plans yet"}
-                description={
+                title={
                   filterProjectName
-                    ? "Create a plan linked to this project to organize agent work."
-                    : "Create a plan to organize tasks and assign them to AI agents."
+                    ? t("No plans for ", "Ingen planer for ") + filterProjectName
+                    : t("No plans yet", "Ingen planer endnu")
                 }
-                action={<Button onClick={() => setIsCreating(true)}>Create a plan</Button>}
+                description={
+                  isAdmin
+                    ? "Create a plan to organize your team's tasks."
+                    : t(
+                        "Plans will appear here when shared with you.",
+                        "Du kan se planer her, når de deles med dig.",
+                      )
+                }
+                action={
+                  isAdmin && <Button onClick={() => setIsCreating(true)}>Create a plan</Button>
+                }
               />
             </div>
           }
         >
           {() =>
             rows.length === 0 ? (
-              <div className="rounded-[14px] border bg-card">
+              <div className="rounded-xl border bg-card">
                 <EmptyState
-                  title={planView === "open" ? "No open plans" : "No plans"}
+                  title={
+                    query
+                      ? t("No matching plans", "Ingen matchende planer")
+                      : t("No open plans", "Ingen åbne planer")
+                  }
                   description={
-                    planView === "open"
-                      ? "Completed and archived plans are in All."
-                      : "Create a plan to get started."
+                    planView === "open" &&
+                    t(
+                      "Completed and archived plans are in All.",
+                      "Afsluttede og arkiverede planer findes under Alle.",
+                    )
                   }
                   action={
-                    <Button variant="outline" onClick={() => setPlanView("all")}>
-                      Show all
-                    </Button>
+                    <div className="flex flex-wrap justify-center gap-2">
+                      {query && (
+                        <Button variant="outline" onClick={() => setSearch("")}>
+                          {t("Clear search", "Ryd søgning")}
+                        </Button>
+                      )}
+                      {planView === "open" && (
+                        <Button variant="outline" onClick={() => setPlanView("all")}>
+                          {t("Show all", "Vis alle")}
+                        </Button>
+                      )}
+                    </div>
                   }
                 />
               </div>
             ) : (
-              <div className="grid gap-4 max-md:gap-3 md:grid-cols-2 xl:grid-cols-3">
+              <ul className="divide-y overflow-hidden rounded-xl border bg-card">
                 {rows.map((plan: PlanListItem) => {
                   const total = plan.task_count ?? 0;
                   const done = plan.done_task_count ?? 0;
-                  const percent = total ? (done / total) * 100 : 0;
-                  const projectTitle =
-                    plan.project?.title ??
-                    (plan.project_id ? projectById.get(plan.project_id) : null);
+                  const percent = completion(plan);
+                  const projectTitle = projectName(plan) ?? t("No project", "Intet projekt");
                   const status = (plan.status ?? "draft") as PlanStatus;
 
                   return (
-                    <div key={plan.id} className="relative">
+                    <li
+                      key={plan.id}
+                      className="flex items-center transition-colors hover:bg-muted/50"
+                    >
                       <Link
                         to="/app/planner/$planId"
                         params={{ planId: plan.id }}
                         search={{}}
-                        className="group block rounded-[14px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:grid-cols-[minmax(0,1fr)_9rem_8rem_9rem] lg:gap-5"
                       >
-                        <article className="flex h-full min-h-[150px] flex-col gap-2 rounded-[14px] border bg-card p-5 transition-all group-hover:border-foreground/25 group-hover:shadow-md max-md:min-h-[120px] max-md:p-4 max-md:active:bg-muted/40">
-                          <div className="flex items-center justify-between gap-2 pr-14 max-md:pr-12">
-                            <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                              <StatusPill tone={PLAN_TONE[status]}>
-                                {PLAN_STATUS_LABEL[status]}
-                              </StatusPill>
-                              {isAdmin ? <ClientVisibilityBadge plan={plan} /> : null}
-                            </span>
-                            <span className="text-xs tabular-nums text-muted-foreground">
-                              {Math.round(percent)}%
-                            </span>
-                          </div>
-                          <h2 className="font-display text-2xl leading-tight max-md:break-words max-md:text-[22px]">
+                        <div className="min-w-0 max-lg:col-span-2">
+                          <h2
+                            className="line-clamp-2 break-words text-sm font-medium leading-5 lg:block lg:truncate"
+                            title={plan.title}
+                          >
                             {plan.title}
                           </h2>
-                          <p className="text-xs text-muted-foreground">
-                            {projectTitle ?? "No project"}
-                          </p>
-                          {plan.description ? (
-                            <p className="line-clamp-2 flex-1 text-[13px] leading-relaxed text-muted-foreground">
+                          {isAdmin && plan.description && (
+                            <p className="mt-0.5 truncate text-xs text-muted-foreground">
                               {plan.description}
                             </p>
-                          ) : (
-                            <span className="flex-1" />
                           )}
+                        </div>
+                        <div className="min-w-0 text-xs text-muted-foreground max-lg:col-span-2">
+                          <p className="truncate" title={projectTitle}>
+                            {projectTitle}
+                          </p>
+                          <p className="mt-1 hidden lg:block">
+                            {t(
+                              pluralize(plan.section_count ?? 0, "section"),
+                              (plan.section_count ?? 0) + " afsnit",
+                            )}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-start gap-1 lg:flex-col">
+                          <StatusPill tone={PLAN_TONE[status]}>
+                            {t(PLAN_STATUS_LABEL[status], planStatusDa(status))}
+                          </StatusPill>
+                          {isAdmin && <ClientVisibilityBadge plan={plan} />}
+                        </div>
+                        <div className="min-w-24 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
+                            <span className="text-muted-foreground">
+                              {done}/{total}{" "}
+                              <span className="max-lg:sr-only">{t("tasks", "opgaver")}</span>
+                            </span>
+                            <span>{Math.round(percent)}%</span>
+                          </div>
                           <ProgressBar
                             value={percent}
-                            label={`${plan.title} progress`}
-                            className="mt-1.5"
+                            label={plan.title + t(" progress", " – fremdrift")}
                           />
-                          <p className="text-xs text-muted-foreground">
-                            {pluralize(plan.section_count ?? 0, "section")} · {done}/{total} tasks
-                          </p>
-                        </article>
+                        </div>
                       </Link>
-                      <CardCorner>
-                        <CopyIdButton id={plan.id} label="plan" className="max-md:hidden" />
-                        <CardActionsMenu
-                          inline
-                          label={plan.title}
-                          archived={status === "archived"}
-                          busy={setStatus.busy}
-                          onArchive={() => void changeStatus(plan.id, "archived")}
-                          onRestore={() => void changeStatus(plan.id, "paused")}
-                          onDelete={() => setDeleting(plan)}
-                        />
-                      </CardCorner>
-                    </div>
+                      {isAdmin && (
+                        <div className="flex shrink-0 items-center gap-1 pr-1 md:pr-3">
+                          <CopyIdButton id={plan.id} label="plan" className="max-md:hidden" />
+                          <CardActionsMenu
+                            inline
+                            label={plan.title}
+                            archived={status === "archived"}
+                            busy={setStatus.busy}
+                            onArchive={() => void changeStatus(plan.id, "archived")}
+                            onRestore={() => void changeStatus(plan.id, "paused")}
+                            onDelete={() => setDeleting(plan)}
+                          />
+                        </div>
+                      )}
+                    </li>
                   );
                 })}
-              </div>
+              </ul>
             )
           }
         </QueryState>
       </div>
 
-      {deleting ? (
+      {isAdmin && deleting ? (
         <PlanDeleteDialog
           plan={{
             id: deleting.id,
@@ -335,7 +430,7 @@ function PlannerIndexPage() {
         />
       ) : null}
 
-      <Dialog open={isCreating} onOpenChange={closeCreate}>
+      <Dialog open={isAdmin && isCreating} onOpenChange={closeCreate}>
         <DialogContent className="md:rounded-2xl">
           <DialogHeader>
             <DialogTitle className="font-display text-[26px] font-normal leading-tight tracking-normal">

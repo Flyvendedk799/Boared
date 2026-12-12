@@ -129,7 +129,11 @@ export function TaskDiscussion({
       aria-labelledby={`discussion-${taskId}`}
     >
       <div className="contents max-md:flex max-md:flex-col max-md:gap-3.5 max-md:border-t max-md:pt-5">
-        <h3 id={`discussion-${taskId}`} className="font-display text-[22px] leading-none">
+        <h3
+          tabIndex={-1}
+          id={`discussion-${taskId}`}
+          className="font-display text-[22px] leading-none"
+        >
           Discussion
         </h3>
 

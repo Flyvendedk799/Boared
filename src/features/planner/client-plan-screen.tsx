@@ -5,8 +5,19 @@ import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Check, Circle, HelpCircle, MessageSquare, Pencil } from "lucide-react";
+import {
+  Check,
+  Circle,
+  HelpCircle,
+  MessageSquare,
+  Pencil,
+  Search,
+  List,
+  Columns3,
+  ChevronRight,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import {
   Dialog,
@@ -17,7 +28,7 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { QueryState } from "@/components/query-state";
-import { ProgressBar, StatusPill, type Tone } from "@/components/status-pill";
+import { ProgressBar, Segmented, StatusPill, type Tone } from "@/components/status-pill";
 import { PersonAvatar } from "@/components/person-avatar";
 import { useAuth } from "@/components/auth-provider";
 import { clientPlanQuery } from "@/data/planner";
@@ -59,19 +70,7 @@ const TASK_TONE: Record<ClientTaskStatus, Tone> = {
   done: "success",
 };
 
-/**
- * A plan as its clients see it, in the same columns as the agency's board: one
- * column per section, with the section's plain-language summary and progress on
- * top and its tasks as cards underneath. A card opens to everything about the
- * task: what it has to deliver, its steps, the questions put to the client, and a
- * place to ask and comment.
- *
- * Clients get the same view and control as the agency, in their preferred language and
- * without code, diffs or implementation: none of that is part of the client's
- * own wording, and a task, step or deliverable without client wording is not
- * shown. The agency opens the same screen as a preview ("View client view"), so
- * what they write is what the client reads.
- */
+/** Shared by clients and agency preview. Only render the client projection. */
 export function ClientPlanScreen({
   planId,
   preview = false,
@@ -116,7 +115,7 @@ export function ClientPlanScreen({
         </div>
       ) : null}
 
-      <div className="w-full px-4 py-6 md:px-8 md:py-10">
+      <div className="w-full px-4 py-4 md:px-8 md:py-6">
         <QueryState
           query={query}
           errorTitle={t("Could not load the plan", "Kunne ikke hente planen")}
@@ -136,8 +135,8 @@ export function ClientPlanScreen({
               : undefined;
 
             return (
-              <div className="space-y-8">
-                <header className="max-w-3xl space-y-4">
+              <div className="space-y-5">
+                <header className="space-y-3">
                   {!preview ? (
                     <Link
                       to="/app/planner"
@@ -147,7 +146,7 @@ export function ClientPlanScreen({
                     </Link>
                   ) : null}
                   <div className="flex flex-wrap items-center gap-3">
-                    <h1 className="font-display text-[34px] font-normal leading-[1.1] tracking-[-0.01em] max-md:text-[28px]">
+                    <h1 className="break-words [overflow-wrap:anywhere] text-2xl font-semibold leading-tight tracking-tight">
                       {plan.title}
                     </h1>
                     <StatusPill tone={plan.status === "completed" ? "success" : "info"}>
@@ -157,11 +156,9 @@ export function ClientPlanScreen({
                       )}
                     </StatusPill>
                   </div>
-                  <div className="space-y-2 rounded-2xl border bg-card p-4 md:p-5">
+                  <div className="max-w-md space-y-1.5">
                     <div className="flex items-baseline justify-between gap-3">
-                      <span className="font-display text-[32px] leading-none">
-                        {overall.percent}%
-                      </span>
+                      <span className="text-sm font-medium tabular-nums">{overall.percent}%</span>
                       <span className="text-sm text-muted-foreground">
                         {overall.total === 0
                           ? t("The plan is being prepared", "Planen er under udarbejdelse")
@@ -179,7 +176,7 @@ export function ClientPlanScreen({
                   {awaiting.length > 0 ? (
                     <div
                       role="status"
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/40 bg-warning/10 p-4"
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2"
                     >
                       <span className="flex items-center gap-2 text-sm">
                         <HelpCircle className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
@@ -216,28 +213,15 @@ export function ClientPlanScreen({
                     )}
                   </Card>
                 ) : (
-                  <ol
-                    aria-label={t("Plan sections", "Planens afsnit")}
-                    className="-mx-4 flex snap-x snap-proximity items-start gap-4 overflow-x-auto px-4 pb-4 md:-mx-8 md:px-8"
-                  >
-                    {plan.sections.map((section, index) => (
-                      <SectionColumn
-                        key={section.id}
-                        planId={plan.id}
-                        section={section}
-                        index={index}
-                        comments={comments.filter(
-                          (comment) => comment.section_id === section.id && !comment.task_id,
-                        )}
-                        taskComments={comments.filter((comment) => comment.task_id)}
-                        approvals={approvals.filter(
-                          (approval) => approval.section_id === section.id,
-                        )}
-                        preview={preview}
-                        onOpenTask={openTask}
-                      />
-                    ))}
-                  </ol>
+                  <ClientSections
+                    key={plan.id}
+                    planId={plan.id}
+                    sections={plan.sections}
+                    comments={comments}
+                    approvals={approvals}
+                    preview={preview}
+                    onOpenTask={openTask}
+                  />
                 )}
 
                 <section aria-labelledby="plan-comments" className="max-w-3xl space-y-3">
@@ -263,12 +247,174 @@ export function ClientPlanScreen({
   );
 }
 
+type TaskFilter = "all" | "active" | "answer" | "done";
+
+function ClientSections({
+  planId,
+  sections,
+  comments,
+  approvals,
+  preview,
+  onOpenTask,
+}: {
+  planId: string;
+  sections: ClientSection[];
+  comments: ClientComment[];
+  approvals: ClientApproval[];
+  preview: boolean;
+  onOpenTask: (taskId: string) => void;
+}) {
+  const t = usePortalText();
+  const [layout, setLayout] = useState<"list" | "board">("list");
+  const [filter, setFilter] = useState<TaskFilter>("all");
+  const [search, setSearch] = useState("");
+  const term = search.trim().toLowerCase();
+  const filtering = term !== "" || filter !== "all";
+  const board = layout === "board";
+  const groups = sections.map((section) => ({
+    section,
+    tasks: section.tasks.filter((task) => {
+      if (filter === "active" && task.status === "done") return false;
+      if (filter === "done" && task.status !== "done") return false;
+      if (filter === "answer" && !task.questions.some((q) => q.awaiting_client)) return false;
+      return (
+        !term ||
+        [
+          section.title,
+          task.title,
+          task.summary,
+          ...task.questions.map((q) => q.body),
+          ...task.features.map((f) => f.text),
+          ...task.steps.map((step) => step.text),
+        ].some((value) => value?.toLowerCase().includes(term))
+      );
+    }),
+  }));
+  const count = groups.reduce((sum, group) => sum + group.tasks.length, 0);
+  const commentCounts = new Map<string, number>();
+  for (const comment of comments) {
+    if (comment.task_id)
+      commentCounts.set(comment.task_id, (commentCounts.get(comment.task_id) ?? 0) + 1);
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="relative w-full md:w-60">
+          <Search
+            aria-hidden
+            className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            type="search"
+            className="pl-9"
+            aria-label={t("Search tasks", "Søg i opgaver")}
+            placeholder={t("Search tasks…", "Søg i opgaver…")}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </label>
+        <select
+          aria-label={t("Filter tasks", "Filtrér opgaver")}
+          value={filter}
+          onChange={(event) => setFilter(event.target.value as TaskFilter)}
+          className="h-10 min-w-0 rounded-md border bg-background px-2 text-sm md:h-9"
+        >
+          <option value="all">{t("All tasks", "Alle opgaver")}</option>
+          <option value="active">{t("Unfinished", "Ikke færdige")}</option>
+          <option value="answer">{t("Needs your answer", "Afventer dit svar")}</option>
+          <option value="done">{t("Done", "Færdige")}</option>
+        </select>
+        <Segmented<"list" | "board">
+          size="sm"
+          label={t("Task layout", "Opgavevisning")}
+          className="ml-auto"
+          value={layout}
+          onChange={setLayout}
+          options={[
+            {
+              value: "list",
+              ariaLabel: t("List", "Liste"),
+              label: (
+                <span className="flex items-center gap-2">
+                  <List className="size-4" aria-hidden />
+                  <span className="max-sm:hidden">{t("List", "Liste")}</span>
+                </span>
+              ),
+            },
+            {
+              value: "board",
+              ariaLabel: t("Board", "Tavle"),
+              label: (
+                <span className="flex items-center gap-2">
+                  <Columns3 className="size-4" aria-hidden />
+                  <span className="max-sm:hidden">{t("Board", "Tavle")}</span>
+                </span>
+              ),
+            },
+          ]}
+        />
+      </div>
+      {filtering && (
+        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <span role="status">
+            {count === 0
+              ? t("No matching tasks", "Ingen matchende opgaver")
+              : t(`Matching tasks: ${count}`, `Matchende opgaver: ${count}`)}
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setFilter("all");
+              setSearch("");
+            }}
+          >
+            {t("Clear filters", "Ryd filtre")}
+          </Button>
+        </div>
+      )}
+      <ol
+        aria-label={t("Plan sections", "Planens afsnit")}
+        className={
+          board
+            ? "-mx-4 flex snap-x snap-proximity items-start gap-4 overflow-x-auto px-4 pb-4 md:-mx-8 md:px-8"
+            : "space-y-4"
+        }
+      >
+        {groups.map(({ section, tasks }, index) => (
+          <SectionColumn
+            key={section.id}
+            planId={planId}
+            section={section}
+            tasks={tasks}
+            board={board}
+            filtering={filtering}
+            index={index}
+            comments={comments.filter(
+              (comment) => comment.section_id === section.id && !comment.task_id,
+            )}
+            commentCounts={commentCounts}
+            approvals={approvals.filter((approval) => approval.section_id === section.id)}
+            preview={preview}
+            onOpenTask={onOpenTask}
+          />
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 function SectionColumn({
   planId,
   section,
   index,
   comments,
-  taskComments,
+  commentCounts,
+  tasks,
+  board,
+  filtering,
   approvals,
   preview,
   onOpenTask,
@@ -277,7 +423,10 @@ function SectionColumn({
   section: ClientSection;
   index: number;
   comments: ClientComment[];
-  taskComments: ClientComment[];
+  commentCounts: Map<string, number>;
+  tasks: ClientTask[];
+  board: boolean;
+  filtering: boolean;
   approvals: ClientApproval[];
   preview: boolean;
   onOpenTask: (taskId: string) => void;
@@ -298,52 +447,58 @@ function SectionColumn({
   });
 
   return (
-    <li className="w-[min(88vw,340px)] shrink-0 snap-start">
-      <Card className="overflow-hidden">
-        <div className="h-1" style={{ backgroundColor: color }} aria-hidden="true" />
-        <div className="space-y-4 p-4">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <span className="font-display text-lg text-muted-foreground">
-                {String(index + 1).padStart(2, "0")}
-              </span>
-              <span className="flex flex-wrap items-center gap-1.5">
-                {awaiting > 0 ? (
-                  <StatusPill tone="warning">
-                    {awaiting}{" "}
-                    {t(
-                      awaiting === 1 ? "question for you" : "questions for you",
-                      "spørgsmål til dig",
-                    )}
-                  </StatusPill>
-                ) : null}
-                <StatusPill
-                  tone={status === "Færdig" ? "success" : status === "I gang" ? "info" : "default"}
-                >
+    <li
+      hidden={filtering && !tasks.length}
+      className={board ? "w-[min(88vw,340px)] shrink-0 snap-start" : undefined}
+    >
+      <Card className="overflow-hidden shadow-none">
+        <div className="space-y-3 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className="size-2.5 shrink-0 rounded-sm"
+              style={{ backgroundColor: color }}
+              aria-hidden
+            />
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {String(index + 1).padStart(2, "0")}
+            </span>
+            <h2 className="min-w-0 break-words text-base font-semibold leading-tight">
+              {section.title}
+            </h2>
+            <span className="flex flex-wrap items-center gap-1.5">
+              {awaiting > 0 ? (
+                <StatusPill tone="warning">
+                  {awaiting}{" "}
                   {t(
-                    status === "Færdig"
-                      ? "Done"
-                      : status === "I gang"
-                        ? "In progress"
-                        : "Not started",
-                    status,
+                    awaiting === 1 ? "question for you" : "questions for you",
+                    "spørgsmål til dig",
                   )}
                 </StatusPill>
-              </span>
-            </div>
-            <h2 className="break-words font-display text-[22px] leading-tight">{section.title}</h2>
+              ) : null}
+              <StatusPill
+                tone={status === "Færdig" ? "success" : status === "I gang" ? "info" : "default"}
+              >
+                {t(
+                  status === "Færdig"
+                    ? "Done"
+                    : status === "I gang"
+                      ? "In progress"
+                      : "Not started",
+                  status,
+                )}
+              </StatusPill>
+            </span>
           </div>
-
           {editing ? (
             <SummaryEditor planId={planId} section={section} onDone={() => setEditing(false)} />
           ) : (
             <div>
               {section.client_summary ? (
-                <p className="whitespace-pre-line break-words text-sm leading-relaxed">
+                <p className="inline whitespace-pre-line break-words text-sm leading-relaxed text-muted-foreground">
                   {section.client_summary}
                 </p>
               ) : (
-                <p className="text-sm italic text-muted-foreground">
+                <p className="inline text-sm italic text-muted-foreground">
                   {preview
                     ? t(
                         "Add a short summary for your client.",
@@ -358,7 +513,7 @@ function SectionColumn({
               <button
                 type="button"
                 onClick={() => setEditing(true)}
-                className="mt-1.5 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-9"
+                className="ml-2 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-9"
               >
                 <Pencil className="h-3 w-3" aria-hidden="true" />
                 {section.client_summary
@@ -368,8 +523,9 @@ function SectionColumn({
             </div>
           )}
 
-          <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
             <ProgressBar
+              className="w-24"
               value={percent}
               label={section.title + " · " + t("Progress", "Fremdrift")}
             />
@@ -383,13 +539,17 @@ function SectionColumn({
             </p>
           </div>
 
-          {section.tasks.length > 0 ? (
-            <ul className="space-y-2" aria-label={t("Tasks in ", "Opgaver i ") + section.title}>
-              {section.tasks.map((task) => (
+          {tasks.length > 0 ? (
+            <ul
+              className={board ? "space-y-2" : "-mx-3 divide-y border-y"}
+              aria-label={t("Tasks in ", "Opgaver i ") + section.title}
+            >
+              {tasks.map((task) => (
                 <TaskCard
                   key={task.id}
                   task={task}
-                  commentCount={taskComments.filter((c) => c.task_id === task.id).length}
+                  board={board}
+                  commentCount={commentCounts.get(task.id) ?? 0}
                   onOpen={() => onOpenTask(task.id)}
                 />
               ))}
@@ -403,7 +563,15 @@ function SectionColumn({
             </p>
           ) : null}
 
-          <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+          {tasks.length < section.tasks.length && (
+            <p className="text-xs text-muted-foreground">
+              {t(
+                `Showing ${tasks.length} of ${section.tasks.length} tasks. Approval applies to the whole section.`,
+                `Viser ${tasks.length} af ${section.tasks.length} opgaver. Godkendelsen gælder hele afsnittet.`,
+              )}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
               size="sm"
@@ -416,7 +584,9 @@ function SectionColumn({
               className="max-md:min-h-10"
             >
               <Check className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              {approvedByMe ? t("Approved by you", "Godkendt af dig") : t("Approve", "Godkend")}
+              {approvedByMe
+                ? t("Approved by you", "Godkendt af dig")
+                : t("Approve section", "Godkend afsnit")}
             </Button>
             <Button
               type="button"
@@ -458,10 +628,12 @@ function SectionColumn({
 /** One task in plain words. A click opens everything about it. */
 function TaskCard({
   task,
+  board,
   commentCount,
   onOpen,
 }: {
   task: ClientTask;
+  board: boolean;
   commentCount: number;
   onOpen: () => void;
 }) {
@@ -476,13 +648,16 @@ function TaskCard({
         type="button"
         onClick={onOpen}
         className={cn(
-          "w-full space-y-1.5 rounded-xl border bg-card p-3 text-left hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11",
-          awaiting > 0 && "border-warning/60",
+          "w-full bg-card text-left hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-md:min-h-11",
+          board
+            ? "space-y-2 rounded-lg border p-3"
+            : "flex flex-col gap-2 px-3 py-2.5 md:flex-row md:items-center",
+          awaiting > 0 && (board ? "border-warning/60" : "bg-warning/5"),
         )}
       >
         <span
           className={cn(
-            "block break-words text-sm font-medium leading-snug",
+            "block min-w-0 max-w-full flex-1 break-words text-sm font-medium leading-snug",
             task.status === "done" && "text-muted-foreground line-through decoration-1",
           )}
         >
@@ -515,10 +690,17 @@ function TaskCard({
           {commentCount > 0 ? (
             <span className="inline-flex items-center gap-0.5 text-xs text-muted-foreground">
               <MessageSquare className="h-3 w-3" aria-hidden="true" />
+              <span className="sr-only">{t("Comments: ", "Kommentarer: ")}</span>
               {commentCount}
             </span>
           ) : null}
         </span>
+        {!board && (
+          <ChevronRight
+            className="hidden size-4 shrink-0 text-muted-foreground md:block"
+            aria-hidden
+          />
+        )}
       </button>
     </li>
   );
@@ -579,6 +761,12 @@ function TaskDialog({
                 {task.summary}
               </p>
             ) : null}
+
+            {task.questions
+              .filter((q) => q.awaiting_client)
+              .map((question) => (
+                <AnswerCard key={question.id} planId={planId} question={question} />
+              ))}
 
             {task.features.length > 0 ? (
               <section aria-labelledby={`f-${task.id}`} className="space-y-2">
@@ -676,10 +864,9 @@ function TaskDialog({
   );
 }
 
-/** Questions on a task: the ones waiting for the client first, then the rest, then a way to ask. */
+/** The answer cards are at the top of the dialog. Keep the rest of the conversation here. */
 function TaskQuestions({ planId, task }: { planId: string; task: ClientTask }) {
   const t = usePortalText();
-  const waiting = task.questions.filter((question) => question.awaiting_client);
   const rest = task.questions.filter((question) => !question.awaiting_client);
 
   return (
@@ -687,10 +874,6 @@ function TaskQuestions({ planId, task }: { planId: string; task: ClientTask }) {
       <h3 id={`q-${task.id}`} className="font-display text-xl">
         {t("Questions", "Spørgsmål")}
       </h3>
-
-      {waiting.map((question) => (
-        <AnswerCard key={question.id} planId={planId} question={question} />
-      ))}
 
       {rest.length > 0 ? (
         <ul className="space-y-2">
@@ -729,7 +912,7 @@ function TaskQuestions({ planId, task }: { planId: string; task: ClientTask }) {
         </ul>
       ) : null}
 
-      {waiting.length === 0 && rest.length === 0 ? (
+      {task.questions.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {t("No questions yet.", "Der er ingen spørgsmål endnu.")}
         </p>

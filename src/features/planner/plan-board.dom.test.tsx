@@ -295,6 +295,38 @@ describe("PlanBoard", () => {
     expect(actions.moveTask).toHaveBeenCalledTimes(2);
   });
 
+  it("browses visible cards across collapsed columns without moving tasks", async () => {
+    const user = userEvent.setup();
+    const onOpenTask = vi.fn();
+    const { actions } = board(
+      plan([
+        {
+          id: "s1",
+          title: "Now",
+          tasks: [
+            task({ id: "t1", section_id: "s1", title: "First", position: 1 }),
+            task({ id: "t2", section_id: "s1", title: "Second", position: 2 }),
+          ],
+        },
+        { id: "s2", title: "Next", tasks: [task({ id: "t3", section_id: "s2", title: "Third" })] },
+        { id: "s3", title: "Later", tasks: [task({ id: "t4", section_id: "s3", title: "Last" })] },
+      ]),
+      { onOpenTask },
+    );
+    await user.click(screen.getByRole("button", { name: "Collapse Next" }));
+    expect(screen.queryByRole("group", { name: "Third" })).not.toBeInTheDocument();
+    screen.getByRole("group", { name: "First" }).focus();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("group", { name: "Second" })).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("group", { name: "Last" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(onOpenTask).toHaveBeenCalledWith("t4");
+    expect(actions.moveTask).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Expand Next" }));
+    expect(screen.getByRole("group", { name: "Third" })).toBeInTheDocument();
+  });
+
   it("filters cards and says so when nothing matches", () => {
     board(
       plan([
@@ -317,6 +349,8 @@ describe("PlanBoard", () => {
 
     expect(screen.getByRole("heading", { name: "Blocked one" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Open one" })).not.toBeInTheDocument();
+    expect(screen.getByText("1 of 2 shown")).toBeInTheDocument();
+    expect(screen.getByText("1 blocked")).toBeInTheDocument();
     expect(screen.getByText("No tasks match the filters")).toBeInTheDocument();
   });
 
