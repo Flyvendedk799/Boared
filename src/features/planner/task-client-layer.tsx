@@ -41,7 +41,11 @@ export function TaskClientLayer({ task, actions }: { task: TaskWithAgent; action
   return (
     <section className="flex flex-col gap-3" aria-labelledby={`client-${task.id}`}>
       <div className="flex flex-wrap items-baseline gap-2.5">
-        <h3 id={`client-${task.id}`} className="font-display text-[22px] leading-none">
+        <h3
+          tabIndex={-1}
+          id={`client-${task.id}`}
+          className="font-display text-[22px] leading-none"
+        >
           For the client
         </h3>
         <span

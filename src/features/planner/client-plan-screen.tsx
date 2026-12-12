@@ -1,12 +1,26 @@
+import { taskTextMatch } from "./task-search";
+import { TaskMatch } from "./task-match";
 import { scrollToFragment } from "@/lib/scroll-to-fragment";
 import { usePortalText } from "@/hooks/use-portal-language";
 import { formatRelative } from "@/lib/utils-format";
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Check, Circle, HelpCircle, MessageSquare, Pencil } from "lucide-react";
+import {
+  Check,
+  Circle,
+  HelpCircle,
+  MessageSquare,
+  Pencil,
+  Search,
+  List,
+  Columns3,
+  ChevronRight,
+  ChevronLeft,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import {
   Dialog,
@@ -17,7 +31,7 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { QueryState } from "@/components/query-state";
-import { ProgressBar, StatusPill, type Tone } from "@/components/status-pill";
+import { ProgressBar, Segmented, StatusPill, type Tone } from "@/components/status-pill";
 import { PersonAvatar } from "@/components/person-avatar";
 import { useAuth } from "@/components/auth-provider";
 import { clientPlanQuery } from "@/data/planner";
@@ -59,19 +73,7 @@ const TASK_TONE: Record<ClientTaskStatus, Tone> = {
   done: "success",
 };
 
-/**
- * A plan as its clients see it, in the same columns as the agency's board: one
- * column per section, with the section's plain-language summary and progress on
- * top and its tasks as cards underneath. A card opens to everything about the
- * task: what it has to deliver, its steps, the questions put to the client, and a
- * place to ask and comment.
- *
- * Clients get the same view and control as the agency, in their preferred language and
- * without code, diffs or implementation: none of that is part of the client's
- * own wording, and a task, step or deliverable without client wording is not
- * shown. The agency opens the same screen as a preview ("View client view"), so
- * what they write is what the client reads.
- */
+/** Shared by clients and agency preview. Only render the client projection. */
 export function ClientPlanScreen({
   planId,
   preview = false,
@@ -116,7 +118,7 @@ export function ClientPlanScreen({
         </div>
       ) : null}
 
-      <div className="w-full px-4 py-6 md:px-8 md:py-10">
+      <div className="w-full px-4 py-4 md:px-8 md:py-6">
         <QueryState
           query={query}
           errorTitle={t("Could not load the plan", "Kunne ikke hente planen")}
@@ -127,17 +129,9 @@ export function ClientPlanScreen({
               (comment) => comment.section_id === null && comment.task_id === null,
             );
             const awaiting = questionsAwaitingClient(plan.sections);
-            const taskEntry = activeTaskId
-              ? plan.sections
-                  .flatMap((section, index) =>
-                    section.tasks.map((task) => ({ task, section, index })),
-                  )
-                  .find((entry) => entry.task.id === activeTaskId)
-              : undefined;
-
             return (
-              <div className="space-y-8">
-                <header className="max-w-3xl space-y-4">
+              <div className="space-y-5">
+                <header className="space-y-3">
                   {!preview ? (
                     <Link
                       to="/app/planner"
@@ -147,7 +141,7 @@ export function ClientPlanScreen({
                     </Link>
                   ) : null}
                   <div className="flex flex-wrap items-center gap-3">
-                    <h1 className="font-display text-[34px] font-normal leading-[1.1] tracking-[-0.01em] max-md:text-[28px]">
+                    <h1 className="break-words [overflow-wrap:anywhere] text-2xl font-semibold leading-tight tracking-tight">
                       {plan.title}
                     </h1>
                     <StatusPill tone={plan.status === "completed" ? "success" : "info"}>
@@ -157,11 +151,9 @@ export function ClientPlanScreen({
                       )}
                     </StatusPill>
                   </div>
-                  <div className="space-y-2 rounded-2xl border bg-card p-4 md:p-5">
+                  <div className="max-w-md space-y-1.5">
                     <div className="flex items-baseline justify-between gap-3">
-                      <span className="font-display text-[32px] leading-none">
-                        {overall.percent}%
-                      </span>
+                      <span className="text-sm font-medium tabular-nums">{overall.percent}%</span>
                       <span className="text-sm text-muted-foreground">
                         {overall.total === 0
                           ? t("The plan is being prepared", "Planen er under udarbejdelse")
@@ -179,7 +171,7 @@ export function ClientPlanScreen({
                   {awaiting.length > 0 ? (
                     <div
                       role="status"
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/40 bg-warning/10 p-4"
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2"
                     >
                       <span className="flex items-center gap-2 text-sm">
                         <HelpCircle className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
@@ -216,28 +208,16 @@ export function ClientPlanScreen({
                     )}
                   </Card>
                 ) : (
-                  <ol
-                    aria-label={t("Plan sections", "Planens afsnit")}
-                    className="-mx-4 flex snap-x snap-proximity items-start gap-4 overflow-x-auto px-4 pb-4 md:-mx-8 md:px-8"
-                  >
-                    {plan.sections.map((section, index) => (
-                      <SectionColumn
-                        key={section.id}
-                        planId={plan.id}
-                        section={section}
-                        index={index}
-                        comments={comments.filter(
-                          (comment) => comment.section_id === section.id && !comment.task_id,
-                        )}
-                        taskComments={comments.filter((comment) => comment.task_id)}
-                        approvals={approvals.filter(
-                          (approval) => approval.section_id === section.id,
-                        )}
-                        preview={preview}
-                        onOpenTask={openTask}
-                      />
-                    ))}
-                  </ol>
+                  <ClientSections
+                    key={plan.id}
+                    planId={plan.id}
+                    sections={plan.sections}
+                    comments={comments}
+                    approvals={approvals}
+                    preview={preview}
+                    activeTaskId={activeTaskId}
+                    onOpenTask={openTask}
+                  />
                 )}
 
                 <section aria-labelledby="plan-comments" className="max-w-3xl space-y-3">
@@ -246,14 +226,6 @@ export function ClientPlanScreen({
                   </h2>
                   <CommentThread planId={plan.id} sectionId={null} comments={planComments} />
                 </section>
-
-                <TaskDialog
-                  planId={plan.id}
-                  entry={taskEntry}
-                  open={Boolean(taskEntry)}
-                  onClose={() => openTask(null)}
-                  comments={comments.filter((comment) => comment.task_id === activeTaskId)}
-                />
               </div>
             );
           }}
@@ -263,12 +235,197 @@ export function ClientPlanScreen({
   );
 }
 
+type TaskFilter = "all" | "active" | "answer" | "done";
+
+function ClientSections({
+  activeTaskId,
+  planId,
+  sections,
+  comments,
+  approvals,
+  preview,
+  onOpenTask,
+}: {
+  planId: string;
+  sections: ClientSection[];
+  comments: ClientComment[];
+  approvals: ClientApproval[];
+  preview: boolean;
+  activeTaskId: string | null;
+  onOpenTask: (taskId: string | null) => void;
+}) {
+  const t = usePortalText();
+  const [layout, setLayout] = useState<"list" | "board">("list");
+  const [filter, setFilter] = useState<TaskFilter>("all");
+  const [search, setSearch] = useState("");
+  const term = search.trim().toLowerCase();
+  const filtering = term !== "" || filter !== "all";
+  const board = layout === "board";
+  const groups = sections.map((section) => ({
+    section,
+    tasks: section.tasks.filter((task) => {
+      if (filter === "active" && task.status === "done") return false;
+      if (filter === "done" && task.status !== "done") return false;
+      if (filter === "answer" && !task.questions.some((q) => q.awaiting_client)) return false;
+      return (
+        !term ||
+        section.title.toLowerCase().includes(term) ||
+        task.title.toLowerCase().includes(term) ||
+        Boolean(taskTextMatch(task, task.summary, term))
+      );
+    }),
+  }));
+  // Keep the open task in sequence even if answering its last question removes it from the filter.
+  const sequence = activeTaskId
+    ? groups.flatMap(({ section, tasks }, index) => {
+        const matches = new Set(tasks.map((task) => task.id));
+        return section.tasks
+          .filter((task) => task.id === activeTaskId || matches.has(task.id))
+          .map((task) => ({ task, section, index }));
+      })
+    : [];
+  const position = sequence.findIndex((entry) => entry.task.id === activeTaskId);
+  const count = groups.reduce((sum, group) => sum + group.tasks.length, 0);
+  const commentCounts = new Map<string, number>();
+  for (const comment of comments) {
+    if (comment.task_id)
+      commentCounts.set(comment.task_id, (commentCounts.get(comment.task_id) ?? 0) + 1);
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="relative w-full md:w-60">
+          <Search
+            aria-hidden
+            className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            type="search"
+            className="pl-9"
+            aria-label={t("Search tasks", "Søg i opgaver")}
+            placeholder={t("Search tasks…", "Søg i opgaver…")}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </label>
+        <select
+          aria-label={t("Filter tasks", "Filtrér opgaver")}
+          value={filter}
+          onChange={(event) => setFilter(event.target.value as TaskFilter)}
+          className="h-10 min-w-0 rounded-md border bg-background px-2 text-sm md:h-9"
+        >
+          <option value="all">{t("All tasks", "Alle opgaver")}</option>
+          <option value="active">{t("Unfinished", "Ikke færdige")}</option>
+          <option value="answer">{t("Needs your answer", "Afventer dit svar")}</option>
+          <option value="done">{t("Done", "Færdige")}</option>
+        </select>
+        <Segmented<"list" | "board">
+          size="sm"
+          label={t("Task layout", "Opgavevisning")}
+          className="ml-auto"
+          value={layout}
+          onChange={setLayout}
+          options={[
+            {
+              value: "list",
+              ariaLabel: t("List", "Liste"),
+              label: (
+                <span className="flex items-center gap-2">
+                  <List className="size-4" aria-hidden />
+                  <span className="max-sm:hidden">{t("List", "Liste")}</span>
+                </span>
+              ),
+            },
+            {
+              value: "board",
+              ariaLabel: t("Board", "Tavle"),
+              label: (
+                <span className="flex items-center gap-2">
+                  <Columns3 className="size-4" aria-hidden />
+                  <span className="max-sm:hidden">{t("Board", "Tavle")}</span>
+                </span>
+              ),
+            },
+          ]}
+        />
+      </div>
+      {filtering && (
+        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <span role="status">
+            {count === 0
+              ? t("No matching tasks", "Ingen matchende opgaver")
+              : t(`Matching tasks: ${count}`, `Matchende opgaver: ${count}`)}
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setFilter("all");
+              setSearch("");
+            }}
+          >
+            {t("Clear filters", "Ryd filtre")}
+          </Button>
+        </div>
+      )}
+      <ol
+        aria-label={t("Plan sections", "Planens afsnit")}
+        className={
+          board
+            ? "-mx-4 flex snap-x snap-proximity items-start gap-4 overflow-x-auto px-4 pb-4 md:-mx-8 md:px-8"
+            : "space-y-4"
+        }
+      >
+        {groups.map(({ section, tasks }, index) => (
+          <SectionColumn
+            key={section.id}
+            planId={planId}
+            section={section}
+            tasks={tasks}
+            board={board}
+            term={term}
+            filtering={filtering}
+            index={index}
+            comments={comments.filter(
+              (comment) => comment.section_id === section.id && !comment.task_id,
+            )}
+            commentCounts={commentCounts}
+            approvals={approvals.filter((approval) => approval.section_id === section.id)}
+            preview={preview}
+            onOpenTask={onOpenTask}
+          />
+        ))}
+      </ol>
+      <TaskDialog
+        planId={planId}
+        entry={sequence[position]}
+        position={position}
+        total={sequence.length}
+        onMove={(delta) => {
+          const next = sequence[position + delta];
+          if (next) onOpenTask(next.task.id);
+        }}
+        onClose={() => onOpenTask(null)}
+        comments={
+          activeTaskId ? comments.filter((comment) => comment.task_id === activeTaskId) : []
+        }
+      />
+    </div>
+  );
+}
+
 function SectionColumn({
   planId,
   section,
   index,
   comments,
-  taskComments,
+  commentCounts,
+  tasks,
+  board,
+  term,
+  filtering,
   approvals,
   preview,
   onOpenTask,
@@ -277,7 +434,11 @@ function SectionColumn({
   section: ClientSection;
   index: number;
   comments: ClientComment[];
-  taskComments: ClientComment[];
+  commentCounts: Map<string, number>;
+  tasks: ClientTask[];
+  board: boolean;
+  term: string;
+  filtering: boolean;
   approvals: ClientApproval[];
   preview: boolean;
   onOpenTask: (taskId: string) => void;
@@ -298,52 +459,58 @@ function SectionColumn({
   });
 
   return (
-    <li className="w-[min(88vw,340px)] shrink-0 snap-start">
-      <Card className="overflow-hidden">
-        <div className="h-1" style={{ backgroundColor: color }} aria-hidden="true" />
-        <div className="space-y-4 p-4">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <span className="font-display text-lg text-muted-foreground">
-                {String(index + 1).padStart(2, "0")}
-              </span>
-              <span className="flex flex-wrap items-center gap-1.5">
-                {awaiting > 0 ? (
-                  <StatusPill tone="warning">
-                    {awaiting}{" "}
-                    {t(
-                      awaiting === 1 ? "question for you" : "questions for you",
-                      "spørgsmål til dig",
-                    )}
-                  </StatusPill>
-                ) : null}
-                <StatusPill
-                  tone={status === "Færdig" ? "success" : status === "I gang" ? "info" : "default"}
-                >
+    <li
+      hidden={filtering && !tasks.length}
+      className={board ? "w-[min(88vw,340px)] shrink-0 snap-start" : undefined}
+    >
+      <Card className="overflow-hidden shadow-none">
+        <div className="space-y-3 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className="size-2.5 shrink-0 rounded-sm"
+              style={{ backgroundColor: color }}
+              aria-hidden
+            />
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {String(index + 1).padStart(2, "0")}
+            </span>
+            <h2 className="min-w-0 break-words text-base font-semibold leading-tight">
+              {section.title}
+            </h2>
+            <span className="flex flex-wrap items-center gap-1.5">
+              {awaiting > 0 ? (
+                <StatusPill tone="warning">
+                  {awaiting}{" "}
                   {t(
-                    status === "Færdig"
-                      ? "Done"
-                      : status === "I gang"
-                        ? "In progress"
-                        : "Not started",
-                    status,
+                    awaiting === 1 ? "question for you" : "questions for you",
+                    "spørgsmål til dig",
                   )}
                 </StatusPill>
-              </span>
-            </div>
-            <h2 className="break-words font-display text-[22px] leading-tight">{section.title}</h2>
+              ) : null}
+              <StatusPill
+                tone={status === "Færdig" ? "success" : status === "I gang" ? "info" : "default"}
+              >
+                {t(
+                  status === "Færdig"
+                    ? "Done"
+                    : status === "I gang"
+                      ? "In progress"
+                      : "Not started",
+                  status,
+                )}
+              </StatusPill>
+            </span>
           </div>
-
           {editing ? (
             <SummaryEditor planId={planId} section={section} onDone={() => setEditing(false)} />
           ) : (
             <div>
               {section.client_summary ? (
-                <p className="whitespace-pre-line break-words text-sm leading-relaxed">
+                <p className="inline whitespace-pre-line break-words text-sm leading-relaxed text-muted-foreground">
                   {section.client_summary}
                 </p>
               ) : (
-                <p className="text-sm italic text-muted-foreground">
+                <p className="inline text-sm italic text-muted-foreground">
                   {preview
                     ? t(
                         "Add a short summary for your client.",
@@ -358,7 +525,7 @@ function SectionColumn({
               <button
                 type="button"
                 onClick={() => setEditing(true)}
-                className="mt-1.5 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-9"
+                className="ml-2 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-9"
               >
                 <Pencil className="h-3 w-3" aria-hidden="true" />
                 {section.client_summary
@@ -368,8 +535,9 @@ function SectionColumn({
             </div>
           )}
 
-          <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
             <ProgressBar
+              className="w-24"
               value={percent}
               label={section.title + " · " + t("Progress", "Fremdrift")}
             />
@@ -383,13 +551,18 @@ function SectionColumn({
             </p>
           </div>
 
-          {section.tasks.length > 0 ? (
-            <ul className="space-y-2" aria-label={t("Tasks in ", "Opgaver i ") + section.title}>
-              {section.tasks.map((task) => (
+          {tasks.length > 0 ? (
+            <ul
+              className={board ? "space-y-2" : "-mx-3 divide-y border-y"}
+              aria-label={t("Tasks in ", "Opgaver i ") + section.title}
+            >
+              {tasks.map((task) => (
                 <TaskCard
                   key={task.id}
                   task={task}
-                  commentCount={taskComments.filter((c) => c.task_id === task.id).length}
+                  term={term}
+                  board={board}
+                  commentCount={commentCounts.get(task.id) ?? 0}
                   onOpen={() => onOpenTask(task.id)}
                 />
               ))}
@@ -403,7 +576,15 @@ function SectionColumn({
             </p>
           ) : null}
 
-          <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+          {tasks.length < section.tasks.length && (
+            <p className="text-xs text-muted-foreground">
+              {t(
+                `Showing ${tasks.length} of ${section.tasks.length} tasks. Approval applies to the whole section.`,
+                `Viser ${tasks.length} af ${section.tasks.length} opgaver. Godkendelsen gælder hele afsnittet.`,
+              )}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
               size="sm"
@@ -416,7 +597,9 @@ function SectionColumn({
               className="max-md:min-h-10"
             >
               <Check className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              {approvedByMe ? t("Approved by you", "Godkendt af dig") : t("Approve", "Godkend")}
+              {approvedByMe
+                ? t("Approved by you", "Godkendt af dig")
+                : t("Approve section", "Godkend afsnit")}
             </Button>
             <Button
               type="button"
@@ -457,16 +640,21 @@ function SectionColumn({
 
 /** One task in plain words. A click opens everything about it. */
 function TaskCard({
+  term,
   task,
+  board,
   commentCount,
   onOpen,
 }: {
+  term: string;
   task: ClientTask;
+  board: boolean;
   commentCount: number;
   onOpen: () => void;
 }) {
   const t = usePortalText();
   const awaiting = task.questions.filter((question) => question.awaiting_client).length;
+  const match = taskTextMatch(task, task.summary, term);
   const doneSteps = task.steps.filter((step) => step.done).length;
   const metFeatures = task.features.filter((feature) => feature.met).length;
 
@@ -476,17 +664,21 @@ function TaskCard({
         type="button"
         onClick={onOpen}
         className={cn(
-          "w-full space-y-1.5 rounded-xl border bg-card p-3 text-left hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11",
-          awaiting > 0 && "border-warning/60",
+          "w-full bg-card text-left hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-md:min-h-11",
+          board
+            ? "space-y-2 rounded-lg border p-3"
+            : "flex flex-col gap-2 px-3 py-2.5 md:flex-row md:items-center",
+          awaiting > 0 && (board ? "border-warning/60" : "bg-warning/5"),
         )}
       >
         <span
           className={cn(
-            "block break-words text-sm font-medium leading-snug",
+            "block min-w-0 max-w-full flex-1 break-words text-sm font-medium leading-snug",
             task.status === "done" && "text-muted-foreground line-through decoration-1",
           )}
         >
           {task.title}
+          {match && <TaskMatch text={match} term={term} />}
         </span>
         <span className="flex flex-wrap items-center gap-1.5">
           <StatusPill tone={TASK_TONE[task.status]}>
@@ -515,171 +707,238 @@ function TaskCard({
           {commentCount > 0 ? (
             <span className="inline-flex items-center gap-0.5 text-xs text-muted-foreground">
               <MessageSquare className="h-3 w-3" aria-hidden="true" />
+              <span className="sr-only">{t("Comments: ", "Kommentarer: ")}</span>
               {commentCount}
             </span>
           ) : null}
         </span>
+        {!board && (
+          <ChevronRight
+            className="hidden size-4 shrink-0 text-muted-foreground md:block"
+            aria-hidden
+          />
+        )}
       </button>
     </li>
   );
+}
+
+// Keep unsent text in memory for this plan while browsing. Other comment threads
+// outside the task dialog keep their own local state.
+type Drafts = Record<string, string>;
+const TaskDrafts = createContext<{
+  drafts: Drafts;
+  setDrafts: React.Dispatch<React.SetStateAction<Drafts>>;
+} | null>(null);
+
+function useTaskDraft(key: string) {
+  const store = useContext(TaskDrafts);
+  const local = useState("");
+  if (!store) return local;
+  return [
+    store.drafts[key] ?? "",
+    (text: string) => store.setDrafts((current) => ({ ...current, [key]: text })),
+  ] as const;
 }
 
 /** Everything about one task: what it must deliver, its steps, questions and comments. */
 function TaskDialog({
   planId,
   entry,
-  open,
+  position,
+  total,
+  onMove,
   onClose,
   comments,
 }: {
   planId: string;
   entry: { task: ClientTask; section: ClientSection; index: number } | undefined;
-  open: boolean;
+  position: number;
+  total: number;
+  onMove: (delta: number) => void;
   onClose: () => void;
   comments: ClientComment[];
 }) {
   const t = usePortalText();
   const task = entry?.task;
+  const [drafts, setDrafts] = useState<Drafts>({});
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="max-h-[90dvh] max-w-[620px] max-md:max-h-[100dvh] max-md:w-full max-md:rounded-none overflow-y-auto">
-        {task && entry ? (
-          <div className="space-y-6">
-            <DialogHeader className="space-y-2 text-left">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <span
-                  aria-hidden="true"
-                  className="h-2 w-2 rounded-full"
-                  style={{ backgroundColor: sectionColor(entry.section.color, entry.index) }}
-                />
-                {entry.section.title}
-              </div>
-              <DialogTitle className="font-display text-[26px] font-normal leading-tight">
-                {task.title}
-              </DialogTitle>
-              <DialogDescription asChild>
-                <div className="flex flex-wrap items-center gap-2">
-                  <StatusPill tone={TASK_TONE[task.status]}>
-                    {t(
-                      {
-                        todo: "Not started",
-                        in_progress: "In progress",
-                        waiting: "Waiting",
-                        done: "Done",
-                      }[task.status],
-                      CLIENT_TASK_STATUS_DA[task.status],
-                    )}
-                  </StatusPill>
-                </div>
-              </DialogDescription>
-            </DialogHeader>
-
-            {task.summary ? (
-              <p className="whitespace-pre-line break-words text-[15px] leading-relaxed">
-                {task.summary}
-              </p>
-            ) : null}
-
-            {task.features.length > 0 ? (
-              <section aria-labelledby={`f-${task.id}`} className="space-y-2">
-                <h3 id={`f-${task.id}`} className="font-display text-xl">
-                  {t("Deliverables", "Det skal leveres")}{" "}
-                  <span className="text-sm font-sans text-muted-foreground">
-                    {task.features.filter((f) => f.met).length} {t("of", "af")}{" "}
-                    {task.features.length}
-                  </span>
-                </h3>
-                <ul className="space-y-1.5">
-                  {task.features.map((feature) => (
-                    <li key={feature.id} className="flex items-start gap-2 text-sm">
-                      {feature.met ? (
-                        <Check
-                          className="mt-0.5 h-4 w-4 shrink-0 text-success"
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <Circle
-                          className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
-                          aria-hidden="true"
-                        />
+    <TaskDrafts.Provider value={{ drafts, setDrafts }}>
+      <Dialog open={Boolean(task)} onOpenChange={(next) => !next && onClose()}>
+        <DialogContent className="flex flex-col max-h-[90dvh] max-w-[680px] max-md:max-h-[100dvh] max-md:w-full max-md:rounded-none gap-0 overflow-hidden max-md:overflow-hidden p-0 max-md:px-0 max-md:pb-0">
+          <nav
+            aria-label={t("Task navigation", "Opgavenavigation")}
+            className="flex shrink-0 items-center gap-2 border-b px-4 py-2 md:pr-12 text-xs text-muted-foreground"
+          >
+            <span className="min-w-0 flex-1 truncate font-medium">{entry?.section.title}</span>
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              aria-label={t("Previous task", "Forrige opgave")}
+              disabled={position <= 0}
+              onClick={() => onMove(-1)}
+            >
+              <ChevronLeft className="size-4" />
+            </Button>
+            <span aria-live="polite" className="tabular-nums">
+              {position + 1} {t("of", "af")} {total}
+            </span>
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              aria-label={t("Next task", "Næste opgave")}
+              disabled={position >= total - 1}
+              onClick={() => onMove(1)}
+            >
+              <ChevronRight className="size-4" />
+            </Button>
+          </nav>
+          {task && entry ? (
+            <div
+              key={task.id}
+              className="min-h-0 overflow-y-auto overscroll-contain space-y-6 p-5 md:p-6 max-md:pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]"
+            >
+              <DialogHeader className="space-y-2 text-left">
+                <DialogTitle
+                  aria-live="polite"
+                  className="break-words text-xl font-semibold leading-tight tracking-tight"
+                >
+                  {task.title}
+                </DialogTitle>
+                <DialogDescription asChild>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StatusPill tone={TASK_TONE[task.status]}>
+                      {t(
+                        {
+                          todo: "Not started",
+                          in_progress: "In progress",
+                          waiting: "Waiting",
+                          done: "Done",
+                        }[task.status],
+                        CLIENT_TASK_STATUS_DA[task.status],
                       )}
-                      <span
-                        className={cn(
-                          "min-w-0 break-words",
-                          feature.met && "text-muted-foreground",
-                        )}
-                      >
-                        <span className="sr-only">
-                          {feature.met
-                            ? t("Delivered: ", "Leveret: ")
-                            : t("Pending: ", "Mangler: ")}
-                        </span>
-                        {feature.text}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
+                    </StatusPill>
+                  </div>
+                </DialogDescription>
+              </DialogHeader>
 
-            {task.steps.length > 0 ? (
-              <section aria-labelledby={`s-${task.id}`} className="space-y-2">
-                <h3 id={`s-${task.id}`} className="font-display text-xl">
-                  {t("Steps", "Trin")}
+              {task.summary ? (
+                <p className="whitespace-pre-line break-words text-[15px] leading-relaxed">
+                  {task.summary}
+                </p>
+              ) : null}
+
+              {task.questions
+                .filter((q) => q.awaiting_client)
+                .map((question) => (
+                  <AnswerCard key={question.id} planId={planId} question={question} />
+                ))}
+
+              {task.features.length > 0 ? (
+                <section aria-labelledby={`f-${task.id}`} className="space-y-2">
+                  <h3 id={`f-${task.id}`} className="font-display text-xl">
+                    {t("Deliverables", "Det skal leveres")}{" "}
+                    <span className="text-sm font-sans text-muted-foreground">
+                      {task.features.filter((f) => f.met).length} {t("of", "af")}{" "}
+                      {task.features.length}
+                    </span>
+                  </h3>
+                  <ul className="space-y-1.5">
+                    {task.features.map((feature) => (
+                      <li key={feature.id} className="flex items-start gap-2 text-sm">
+                        {feature.met ? (
+                          <Check
+                            className="mt-0.5 h-4 w-4 shrink-0 text-success"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Circle
+                            className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span
+                          className={cn(
+                            "min-w-0 break-words",
+                            feature.met && "text-muted-foreground",
+                          )}
+                        >
+                          <span className="sr-only">
+                            {feature.met
+                              ? t("Delivered: ", "Leveret: ")
+                              : t("Pending: ", "Mangler: ")}
+                          </span>
+                          {feature.text}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+
+              {task.steps.length > 0 ? (
+                <section aria-labelledby={`s-${task.id}`} className="space-y-2">
+                  <h3 id={`s-${task.id}`} className="font-display text-xl">
+                    {t("Steps", "Trin")}
+                  </h3>
+                  <ul className="space-y-1.5">
+                    {task.steps.map((step) => (
+                      <li key={step.id} className="flex items-start gap-2 text-sm">
+                        <span
+                          className={cn(
+                            "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border",
+                            step.done
+                              ? "border-success bg-success/15 text-success"
+                              : "border-muted-foreground/40",
+                          )}
+                          aria-hidden="true"
+                        >
+                          {step.done ? <Check className="h-3 w-3" /> : null}
+                        </span>
+                        <span
+                          className={cn(
+                            "min-w-0 break-words",
+                            step.done && "text-muted-foreground",
+                          )}
+                        >
+                          <span className="sr-only">
+                            {step.done ? t("Done: ", "Færdig: ") : t("Pending: ", "Mangler: ")}
+                          </span>
+                          {step.text}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+
+              <TaskQuestions planId={planId} task={task} />
+
+              <section aria-labelledby={`c-${task.id}`} className="space-y-2">
+                <h3 id={`c-${task.id}`} className="font-display text-xl">
+                  {t("Comments", "Kommentarer")}
                 </h3>
-                <ul className="space-y-1.5">
-                  {task.steps.map((step) => (
-                    <li key={step.id} className="flex items-start gap-2 text-sm">
-                      <span
-                        className={cn(
-                          "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border",
-                          step.done
-                            ? "border-success bg-success/15 text-success"
-                            : "border-muted-foreground/40",
-                        )}
-                        aria-hidden="true"
-                      >
-                        {step.done ? <Check className="h-3 w-3" /> : null}
-                      </span>
-                      <span
-                        className={cn("min-w-0 break-words", step.done && "text-muted-foreground")}
-                      >
-                        <span className="sr-only">
-                          {step.done ? t("Done: ", "Færdig: ") : t("Pending: ", "Mangler: ")}
-                        </span>
-                        {step.text}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                <CommentThread
+                  planId={planId}
+                  sectionId={null}
+                  taskId={task.id}
+                  comments={comments}
+                  bordered={false}
+                />
               </section>
-            ) : null}
-
-            <TaskQuestions planId={planId} task={task} />
-
-            <section aria-labelledby={`c-${task.id}`} className="space-y-2">
-              <h3 id={`c-${task.id}`} className="font-display text-xl">
-                {t("Comments", "Kommentarer")}
-              </h3>
-              <CommentThread
-                planId={planId}
-                sectionId={null}
-                taskId={task.id}
-                comments={comments}
-                bordered={false}
-              />
-            </section>
-          </div>
-        ) : null}
-      </DialogContent>
-    </Dialog>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+    </TaskDrafts.Provider>
   );
 }
 
-/** Questions on a task: the ones waiting for the client first, then the rest, then a way to ask. */
+/** The answer cards are at the top of the dialog. Keep the rest of the conversation here. */
 function TaskQuestions({ planId, task }: { planId: string; task: ClientTask }) {
   const t = usePortalText();
-  const waiting = task.questions.filter((question) => question.awaiting_client);
   const rest = task.questions.filter((question) => !question.awaiting_client);
 
   return (
@@ -687,10 +946,6 @@ function TaskQuestions({ planId, task }: { planId: string; task: ClientTask }) {
       <h3 id={`q-${task.id}`} className="font-display text-xl">
         {t("Questions", "Spørgsmål")}
       </h3>
-
-      {waiting.map((question) => (
-        <AnswerCard key={question.id} planId={planId} question={question} />
-      ))}
 
       {rest.length > 0 ? (
         <ul className="space-y-2">
@@ -729,7 +984,7 @@ function TaskQuestions({ planId, task }: { planId: string; task: ClientTask }) {
         </ul>
       ) : null}
 
-      {waiting.length === 0 && rest.length === 0 ? (
+      {task.questions.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {t("No questions yet.", "Der er ingen spørgsmål endnu.")}
         </p>
@@ -742,7 +997,7 @@ function TaskQuestions({ planId, task }: { planId: string; task: ClientTask }) {
 
 function AnswerCard({ planId, question }: { planId: string; question: ClientQuestion }) {
   const t = usePortalText();
-  const [answer, setAnswer] = useState("");
+  const [answer, setAnswer] = useTaskDraft("answer:" + question.id);
   const send = useServerAction(useServerFn(answerClientQuestion), {
     label: "clientPlan.answerQuestion",
     success: t("Thank you for your answer", "Tak for dit svar"),
@@ -788,7 +1043,7 @@ function AnswerCard({ planId, question }: { planId: string; question: ClientQues
 
 function AskForm({ planId, taskId }: { planId: string; taskId: string }) {
   const t = usePortalText();
-  const [body, setBody] = useState("");
+  const [body, setBody] = useTaskDraft("ask:" + taskId);
   const ask = useServerAction(useServerFn(askClientQuestion), {
     label: "clientPlan.askQuestion",
     success: t("Question sent", "Dit spørgsmål er sendt"),
@@ -894,7 +1149,7 @@ export function CommentThread({
 }) {
   const t = usePortalText();
   const { user } = useAuth();
-  const [body, setBody] = useState("");
+  const [body, setBody] = useTaskDraft("comment:" + taskId);
   const add = useServerAction(useServerFn(addPlanComment), {
     label: "clientPlan.comment",
     invalidate: [qk.plan(planId)],

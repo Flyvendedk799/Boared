@@ -79,7 +79,7 @@ export function PlanHeader({
   /** The plan's AI menu (Audit plan and friends), shown only when AI is configured. */
   aiMenu?: React.ReactNode;
 }) {
-  const compact = layout === "columns";
+  const compact = layout === "columns" || layout === "list";
   const tasks = tasksOf(plan);
   const overall = progressOf(tasks);
   const attention = attentionChips(tasks);

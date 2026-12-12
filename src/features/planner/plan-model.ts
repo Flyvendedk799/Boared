@@ -13,6 +13,7 @@ import type {
 } from "@/data";
 import type { PlanAttachmentKind } from "@/lib/upload";
 import { attachmentKindOf } from "@/lib/upload";
+import { taskTextMatch } from "./task-search";
 import { cardFace } from "@/lib/board-view";
 import { matchesIdQuery, questionCounts } from "@/lib/plan-fields";
 
@@ -292,18 +293,21 @@ export function hasActiveFilters(filters: TaskFilters): boolean {
 }
 
 /**
- * Search looks at the title, the tags, the description and the id (paste one
+ * Search looks at the title, tags, description, steps, features, Q&A and id (paste one
  * from a chat or an agent and it finds the task).
  */
 export function matchesSearch(
-  task: Pick<TaskWithAgent, "id" | "title" | "description" | "labels">,
+  task: Pick<
+    TaskWithAgent,
+    "id" | "title" | "description" | "labels" | "questions" | "steps" | "features"
+  >,
   query: string,
   extraTags: readonly string[] = [],
 ): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
   if (task.title.toLowerCase().includes(q)) return true;
-  if ((task.description ?? "").toLowerCase().includes(q)) return true;
+  if (taskTextMatch(task, task.description, q)) return true;
   const bare = q.replace(/^#/, "");
   if ([...(task.labels ?? []), ...extraTags].some((tag) => tag.includes(bare))) return true;
   return matchesIdQuery(task.id, q);

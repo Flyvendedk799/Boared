@@ -25,6 +25,8 @@ import { ApiKeyManager } from "@/features/settings/api-key-manager";
 import { useImportOpenTickets } from "./import-tickets-button";
 import { PlanActivityPanel } from "./plan-activity-panel";
 import { PlanAiMenu, TaskAiMenu, useAutoEnrich } from "./ai-plan-actions";
+import { PlanTaskList } from "./plan-task-list";
+import { taskGroups, type GroupBy, type ListSort } from "./task-list-model";
 import { PlanBoard } from "./plan-board";
 import { PlanDeleteDialog } from "./plan-delete-dialog";
 import { NewTaskDialog, SectionDialog, DIALOG_CONTENT, DIALOG_TITLE } from "./plan-dialogs";
@@ -110,6 +112,7 @@ export function PlanScreen({
           <PlanUploadsProvider planId={planId}>
             <PlanMediaProvider planId={planId}>
               <PlanScreenBody
+                key={planId}
                 planId={planId}
                 rawPlan={plan as unknown as PlanWithSections}
                 taskId={taskId}
@@ -171,9 +174,30 @@ function PlanScreenBody({
     () => new Set(tasks.filter(hasLivePullRequest).map((task) => task.pr_url?.trim())).size,
     [tasks],
   );
-  const [layoutChoice, setLayoutChoice] = useState<PlanLayout | null>(null);
-  const layout: PlanLayout =
-    layoutChoice ?? (defaultBoardLayout(plan.sections.length) as PlanLayout);
+  const layoutKey = `planner.layout.${meId}.${planId}`;
+  // Pick once so adding a task never switches the view under the user.
+  const [layout, setLayoutChoice] = useState<PlanLayout>(() => {
+    try {
+      const saved = localStorage.getItem(layoutKey);
+      if (saved === "list" || saved === "columns" || saved === "outline") return saved;
+    } catch {
+      /* Storage is optional. */
+    }
+    return tasks.length >= 12 ? "list" : defaultBoardLayout(plan.sections.length);
+  });
+  const [listSort, setListSort] = useState<ListSort>("plan");
+  const [groupBy, setGroupBy] = useState<GroupBy>("status");
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  function chooseLayout(next: PlanLayout) {
+    setLayoutChoice(next);
+    if (next === "columns" || next === "outline" || next === "list") {
+      try {
+        localStorage.setItem(layoutKey, next);
+      } catch {
+        /* Private browsing. */
+      }
+    }
+  }
   const [filters, setFilters] = useState<TaskFilters>(NO_FILTERS);
   const [fileKind, setFileKind] = useState<FileKindFilter>("all");
   const [sectionId, setSectionId] = useState<string | null>(null);
@@ -189,7 +213,26 @@ function PlanScreenBody({
     if (!activityOpenRef.current && event.actor_id !== meId) setUnseen((n) => n + 1);
   });
 
-  const order = useMemo(() => boardOrder(plan, filters, meId), [plan, filters, meId]);
+  const groups = useMemo(
+    () => (layout === "list" ? taskGroups(plan, filters, meId, groupBy, listSort) : null),
+    [plan, filters, meId, groupBy, layout, listSort],
+  );
+  const order = useMemo(
+    () =>
+      groups
+        ? groups.flatMap((group) => group.rows.map((row) => row.task.id))
+        : boardOrder(plan, filters, meId),
+    [groups, plan, filters, meId],
+  );
+  const drawerOrder = useMemo(
+    () =>
+      groups && collapsed.size
+        ? groups.flatMap((group) =>
+            collapsed.has(group.id) ? [] : group.rows.map((row) => row.task.id),
+          )
+        : order,
+    [groups, collapsed, order],
+  );
   // Runs only when the person turned it on in Settings and AI is configured.
   useAutoEnrich(plan);
   const empty = plan.sections.length === 0;
@@ -286,6 +329,7 @@ function PlanScreenBody({
           },
           onFocusSection: focusSection,
           onFilterStatus: (status) => {
+            setCollapsed(new Set());
             setFilters((current) => ({ ...current, status }));
             if (
               layout === "files" ||
@@ -304,7 +348,7 @@ function PlanScreenBody({
       <PlanToolbar
         ref={searchRef}
         layout={layout}
-        onLayout={setLayoutChoice}
+        onLayout={chooseLayout}
         fileCount={media.visible.length}
         hasRepo={Boolean(plan.github_repo)}
         prCount={pullRequestCount}
@@ -312,7 +356,10 @@ function PlanScreenBody({
         tags={tags}
         assignees={assignees}
         filters={filters}
-        onFilters={setFilters}
+        onFilters={(next) => {
+          setCollapsed(new Set());
+          setFilters(next);
+        }}
         statusCounts={countByStatus(tasks)}
         total={tasks.length}
         activityOpen={activityOpen}
@@ -350,6 +397,20 @@ function PlanScreenBody({
               onKind={setFileKind}
               onOpenTask={onTaskChange}
             />
+          ) : layout === "list" ? (
+            <PlanTaskList
+              term={filters.q.trim().toLowerCase()}
+              groups={groups ?? []}
+              collapsed={collapsed}
+              setCollapsed={setCollapsed}
+              sort={listSort}
+              onSort={setListSort}
+              by={groupBy}
+              onGroup={setGroupBy}
+              onOpen={onTaskChange}
+              total={tasks.length}
+              onReset={() => setFilters(NO_FILTERS)}
+            />
           ) : (
             <PlanBoard
               plan={plan}
@@ -379,7 +440,7 @@ function PlanScreenBody({
         ) : null}
       </div>
 
-      {isMobile && !empty && (layout === "columns" || layout === "outline") ? (
+      {isMobile && !empty && (layout === "columns" || layout === "outline" || layout === "list") ? (
         <div className="pointer-events-none sticky bottom-0 z-30 h-0 shrink-0">
           <button
             type="button"
@@ -415,7 +476,7 @@ function PlanScreenBody({
       <PlanTaskDrawer
         plan={plan}
         taskId={taskId}
-        order={order}
+        order={drawerOrder}
         actions={actions}
         onSelect={onTaskChange}
         renderAiMenu={(task) => <TaskAiMenu plan={plan} task={task} />}

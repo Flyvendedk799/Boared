@@ -1,10 +1,21 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronUp, MoreHorizontal } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  MoreHorizontal,
+  FileText,
+  ListChecks,
+  CircleHelp,
+  Paperclip,
+  MessagesSquare,
+  Users,
+  Link2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { stepsProgress } from "@/lib/plan-markdown";
 import { Textarea } from "@/components/ui/textarea";
 import {
   DropdownMenu,
@@ -75,10 +86,7 @@ export function PlanTaskDrawer({
 
   return (
     <Sheet open={Boolean(taskId)} onOpenChange={(open) => !open && onSelect(null)}>
-      <SheetContent
-        className="flex w-full flex-col gap-0 p-0 max-md:h-dvh max-md:w-full max-md:max-w-none sm:max-w-[940px]"
-        onOpenAutoFocus={(event) => event.preventDefault()}
-      >
+      <SheetContent className="flex w-full flex-col gap-0 p-0 max-md:h-dvh max-md:w-full max-md:max-w-none sm:max-w-[1024px]">
         <SheetTitle className="sr-only">{task ? taskHeadline(task.title) : "Task"}</SheetTitle>
         <SheetDescription className="sr-only">Task details and discussion</SheetDescription>
         {task ? (
@@ -161,14 +169,51 @@ function DrawerBody({
     return () => window.removeEventListener("paste", onPaste);
   }, [lightboxId, media, task.id]);
 
-  // On a phone the title is a textarea that grows with its text, so a long
-  // title is readable instead of cut off in a one-line field.
+  // Keep the entire imported title readable, even after resizing the pane.
   useLayoutEffect(() => {
     const field = titleRef.current;
-    if (!narrow || !field) return;
-    field.style.height = "auto";
-    field.style.height = `${field.scrollHeight}px`;
-  }, [narrow, title.value]);
+    if (!field) return;
+    const fit = () => {
+      field.style.height = "auto";
+      field.style.height = `${field.scrollHeight + 2}px`;
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [title.value, narrow]);
+
+  const steps = stepsProgress(task.steps ?? []);
+  const destinations = [
+    { id: "overview", label: "Overview", short: "Brief", Icon: FileText },
+    {
+      id: "steps",
+      label: "Steps",
+      Icon: ListChecks,
+      count: steps.total ? `${steps.done}/${steps.total}` : null,
+    },
+    { id: "client", label: "Client", Icon: Users },
+    {
+      id: "questions",
+      label: "Questions",
+      short: "Q&A",
+      Icon: CircleHelp,
+      count: questions.open || null,
+    },
+    { id: "files", label: "Files", Icon: Paperclip, count: files.length || null },
+    {
+      id: "discussion",
+      label: "Discussion",
+      short: "Notes",
+      Icon: MessagesSquare,
+      count: task.comment_count?.[0]?.count || null,
+    },
+  ];
+
+  const jump = (id: string) => {
+    const target = document.getElementById(`${id}-${task.id}`);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: "start" });
+  };
 
   const go = (delta: number) => {
     const next = order[position + delta];
@@ -192,120 +237,114 @@ function DrawerBody({
 
   return (
     <>
-      {narrow ? (
-        <div className="flex min-h-[calc(3.5rem+var(--safe-top))] shrink-0 items-center gap-1 border-b bg-background pb-0 pl-4 pr-14 pt-[var(--safe-top)] text-muted-foreground">
-          <div className="min-w-0 flex-1 leading-tight">
-            <div className="truncate">
-              <span className="font-mono text-xs uppercase text-foreground">
-                T-{task.id.slice(0, 4)}
-              </span>
-              {position >= 0 ? (
-                <span className="ml-1.5 text-xs">
-                  {position + 1} of {order.length}
-                </span>
-              ) : null}
-            </div>
-            {section ? <div className="truncate text-xs">{section.title}</div> : null}
-          </div>
-          {aiMenu}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Previous task"
-            disabled={position <= 0}
-            onClick={() => go(-1)}
-          >
-            <ChevronUp className="h-5 w-5" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Next task"
-            disabled={position < 0 || position >= order.length - 1}
-            onClick={() => go(1)}
-          >
-            <ChevronDown className="h-5 w-5" />
-          </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button type="button" variant="ghost" size="icon" aria-label="More actions">
-                <MoreHorizontal className="h-5 w-5" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-52">
-              <DropdownMenuItem onSelect={copyId}>Copy task id</DropdownMenuItem>
-              <DropdownMenuItem onSelect={copyLink}>Copy link</DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                className="text-destructive focus:bg-destructive/10 focus:text-destructive"
-                onSelect={() => setConfirmDelete(true)}
-              >
-                Delete task
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      ) : (
-        <div className="flex items-center gap-2.5 border-b px-5 py-2.5 pr-14 text-[13px] text-muted-foreground">
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            className="h-7 w-7"
-            aria-label="Previous task"
-            disabled={position <= 0}
-            onClick={() => go(-1)}
-          >
-            <ChevronUp className="h-4 w-4" />
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            className="h-7 w-7"
-            aria-label="Next task"
-            disabled={position < 0 || position >= order.length - 1}
-            onClick={() => go(1)}
-          >
-            <ChevronDown className="h-4 w-4" />
-          </Button>
-          <span className="min-w-0 flex-1 truncate">
-            <span className="font-mono text-xs uppercase">T-{task.id.slice(0, 4)}</span>
-            {section ? ` · ${section.title}` : ""}
-            {position >= 0 ? (
-              <span className="ml-1.5 text-xs">
-                {position + 1} of {order.length}
+      <div className="flex shrink-0 items-center gap-1 border-b pl-4 pr-14 text-muted-foreground max-md:min-h-[calc(3.5rem+var(--safe-top))] max-md:pt-[var(--safe-top)] md:h-12 md:pl-6">
+        <div className="flex min-w-0 flex-1 items-center gap-2 text-xs">
+          <div className="min-w-0 max-md:flex max-md:flex-col md:flex md:items-center md:gap-2">
+            <span className="shrink-0 font-mono uppercase text-foreground">
+              T-{task.id.slice(0, 4)}
+            </span>
+            {section ? (
+              <span className="truncate">
+                <span className="max-md:hidden">/ &nbsp;</span>
+                {section.title}
               </span>
             ) : null}
+          </div>
+          {!narrow && <CopyIdButton id={task.id} label="task" />}
+        </div>
+        {aiMenu}
+        {position >= 0 ? (
+          <span className="whitespace-nowrap px-1 text-xs tabular-nums">
+            {position + 1} of {order.length}
           </span>
-          {aiMenu}
-          <CopyIdButton id={task.id} label="task" />
+        ) : null}
+        {[-1, 1].map((delta) => {
+          const Icon = delta < 0 ? ChevronUp : ChevronDown;
+          const label = delta < 0 ? "Previous task" : "Next task";
+          return (
+            <Button
+              key={delta}
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="md:size-8"
+              aria-label={label}
+              title={label}
+              disabled={position < 0 || !order[position + delta]}
+              onClick={() => go(delta)}
+            >
+              <Icon className="size-4" />
+            </Button>
+          );
+        })}
+        {!narrow && (
           <Button
             type="button"
             variant="ghost"
-            size="sm"
-            className="h-7 text-xs"
+            size="icon"
+            className="size-8"
+            aria-label="Copy link"
+            title="Copy link"
             onClick={copyLink}
           >
-            Copy link
+            <Link2 className="size-4" />
           </Button>
-          <Button
+        )}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="md:size-8"
+              aria-label="More actions"
+            >
+              <MoreHorizontal className="h-5 w-5" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-52">
+            <DropdownMenuItem onSelect={copyId}>Copy task id</DropdownMenuItem>
+            <DropdownMenuItem onSelect={copyLink}>Copy link</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              className="text-destructive focus:bg-destructive/10 focus:text-destructive"
+              onSelect={() => setConfirmDelete(true)}
+            >
+              Delete task
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      <nav
+        aria-label="Task sections"
+        className="flex shrink-0 items-center justify-between border-b px-2 md:justify-start md:gap-1 md:px-4 md:py-1"
+      >
+        {destinations.map(({ id, label, short, Icon, count }) => (
+          <button
             type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-            onClick={() => setConfirmDelete(true)}
+            key={id}
+            title={label}
+            aria-controls={`${id}-${task.id}`}
+            onClick={() => jump(id)}
+            className="flex h-11 min-w-0 flex-1 items-center justify-center gap-1 max-md:flex-col max-md:gap-0.5 rounded-md text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:h-8 md:flex-none md:gap-1.5 md:px-2"
           >
-            Delete
-          </Button>
-        </div>
-      )}
-
-      <div className="flex flex-1 flex-col overflow-auto overscroll-contain md:flex-row md:items-start">
-        <div className="flex min-w-0 flex-1 flex-col gap-7 px-5 pb-10 pt-6 max-md:gap-6 max-md:px-4 max-md:pb-0 max-md:pt-4 md:px-7">
-          {narrow ? (
+            <Icon className="size-4 md:size-3.5" aria-hidden="true" />
+            <span className="max-md:text-[10px]">{narrow ? (short ?? label) : label}</span>
+            {count && (
+              <span className="rounded bg-muted px-1 text-[11px] tabular-nums text-foreground max-md:hidden">
+                {count}
+              </span>
+            )}
+          </button>
+        ))}
+      </nav>
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain px-4 pb-0 pt-4 md:px-8 md:pb-10 md:pt-6 [&>section]:border-t [&>section]:pt-5 [&_h3]:scroll-mt-5 [&_h3]:font-sans [&_h3]:text-[15px] [&_h3]:font-semibold [&_h3]:leading-snug">
+          <div
+            id={`overview-${task.id}`}
+            tabIndex={-1}
+            className="flex shrink-0 flex-col gap-4 scroll-mt-6 outline-none"
+          >
             <Textarea
               {...title.bind}
               ref={titleRef}
@@ -313,63 +352,56 @@ function DrawerBody({
               aria-label="Task title"
               enterKeyHint="done"
               onKeyDown={(event) => {
-                if (event.key === "Enter") {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                   event.preventDefault();
                   event.currentTarget.blur();
                 }
               }}
-              className="-mx-2 min-h-0 w-auto resize-none overflow-hidden border-transparent bg-transparent px-2 py-1.5 font-display text-[26px]! leading-tight shadow-none focus-visible:border-primary focus-visible:bg-card"
+              className="-mx-2 min-h-0 max-md:min-h-0 w-auto resize-none overflow-hidden border-transparent bg-transparent px-2 py-1.5 text-[23px]! font-semibold leading-tight tracking-tight md:text-[26px]! hover:bg-muted/50 shadow-none focus-visible:border-primary focus-visible:bg-card"
             />
-          ) : (
-            <Input
-              {...title.bind}
-              aria-label="Task title"
-              className="-mx-2 h-auto border-transparent bg-transparent px-2 py-1.5 font-display text-[32px] leading-tight shadow-none hover:bg-muted/50 focus-visible:border-primary focus-visible:bg-card md:text-[32px]"
-            />
-          )}
+            {narrow ? (
+              <TaskProperties
+                variant="summary"
+                task={task}
+                planId={plan.id}
+                actions={actions}
+                createdBy={createdBy}
+                tagSuggestions={tagSuggestions}
+                work={workTargetOf(plan)}
+              />
+            ) : null}
 
-          {narrow ? (
-            <TaskProperties
-              variant="summary"
-              task={task}
-              planId={plan.id}
-              actions={actions}
-              createdBy={createdBy}
-              tagSuggestions={tagSuggestions}
-              work={workTargetOf(plan)}
-            />
-          ) : null}
+            {questions.open > 0 ? (
+              <button
+                type="button"
+                onClick={() => jump("questions")}
+                className={
+                  questions.blocking > 0
+                    ? "rounded-lg bg-destructive/10 px-3.5 py-2.5 text-[13px] text-destructive max-md:py-3 max-md:text-sm"
+                    : "rounded-lg bg-warning/15 px-3.5 py-2.5 text-[13px] max-md:py-3 max-md:text-sm"
+                }
+              >
+                {questions.blocking > 0
+                  ? `Blocked by ${questions.blocking} open question${questions.blocking === 1 ? "" : "s"}. Answer to release the task.`
+                  : `${questions.open} open question${questions.open === 1 ? "" : "s"} waiting for an answer.`}
+              </button>
+            ) : null}
 
-          <div className="flex flex-col gap-2">
-            <label
-              htmlFor={`brief-${task.id}`}
-              className="text-xs font-medium text-muted-foreground"
-            >
-              Brief for the agent or developer
-            </label>
-            <Textarea
-              id={`brief-${task.id}`}
-              {...brief.bind}
-              placeholder="What should be done, and what does done look like? Markdown supported."
-              className="min-h-[110px] resize-y rounded-[10px] bg-background text-sm leading-relaxed max-md:min-h-[140px]"
-            />
+            <div className="flex flex-col gap-1">
+              <label
+                htmlFor={`brief-${task.id}`}
+                className="text-xs font-medium text-muted-foreground"
+              >
+                Brief for the agent or developer
+              </label>
+              <Textarea
+                id={`brief-${task.id}`}
+                {...brief.bind}
+                placeholder="What should be done, and what does done look like? Markdown supported."
+                className="-mx-2 min-h-16 w-auto resize-y border-transparent px-2 text-sm leading-relaxed shadow-none [field-sizing:content] hover:bg-muted/50 focus-visible:border-input focus-visible:bg-card"
+              />
+            </div>
           </div>
-
-          {questions.open > 0 ? (
-            <a
-              href={`#questions-${task.id}`}
-              className={
-                questions.blocking > 0
-                  ? "rounded-lg bg-destructive/10 px-3.5 py-2.5 text-[13px] text-destructive max-md:py-3 max-md:text-sm"
-                  : "rounded-lg bg-warning/15 px-3.5 py-2.5 text-[13px] max-md:py-3 max-md:text-sm"
-              }
-            >
-              {questions.blocking > 0
-                ? `Blocked by ${questions.blocking} open question${questions.blocking === 1 ? "" : "s"}. Answer to release the task.`
-                : `${questions.open} open question${questions.open === 1 ? "" : "s"} waiting for an answer.`}
-            </a>
-          ) : null}
-
           <TaskFeatures task={task} actions={actions} />
           <TaskSteps task={task} actions={actions} />
           <TaskClientLayer task={task} actions={actions} />
@@ -396,7 +428,7 @@ function DrawerBody({
         </div>
 
         {narrow ? null : (
-          <div className="border-t bg-surface px-5 pb-10 pt-6 md:w-[272px] md:shrink-0 md:self-stretch md:border-l md:border-t-0">
+          <div className="w-[280px] shrink-0 overflow-y-auto overscroll-contain border-l bg-surface px-5 pb-10 pt-6">
             <TaskProperties
               task={task}
               planId={plan.id}

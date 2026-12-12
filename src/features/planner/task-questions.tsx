@@ -312,7 +312,11 @@ export function TaskQuestions({ task, actions }: { task: TaskWithAgent; actions:
   return (
     <section className="flex flex-col gap-2.5" aria-labelledby={`questions-${task.id}`}>
       <div className="flex items-baseline gap-2.5">
-        <h3 id={`questions-${task.id}`} className="font-display text-[22px] leading-none">
+        <h3
+          tabIndex={-1}
+          id={`questions-${task.id}`}
+          className="font-display text-[22px] leading-none"
+        >
           Questions
         </h3>
         {counts.open > 0 ? (

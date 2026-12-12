@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { GripVertical, MoreHorizontal, Plus } from "lucide-react";
+import { FoldHorizontal, GripVertical, MoreHorizontal, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -84,6 +84,7 @@ export function PlanBoard({
   const [overSection, setOverSection] = useState<string | null>(null);
   const [overTask, setOverTask] = useState<string | null>(null);
   const [draggedSectionId, setDraggedSectionId] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [openEmpty, setOpenEmpty] = useState<Set<string>>(() => new Set());
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [quickSection, setQuickSection] = useState<string | null>(null);
@@ -93,6 +94,13 @@ export function PlanBoard({
   const [activeColumn, setActiveColumn] = useState<string | null>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
 
+  // Reveal newly matching tasks without remounting the board or losing scroll position.
+  const [previousFilters, setPreviousFilters] = useState(filters);
+  if (previousFilters !== filters) {
+    setPreviousFilters(filters);
+    if (collapsed.size) setCollapsed(new Set());
+  }
+
   const sections = plan.sections ?? [];
   const isOutline = layout === "outline";
 
@@ -100,8 +108,14 @@ export function PlanBoard({
   for (const section of sections) columns.set(section.id, sortedTasks(section.tasks ?? []));
   const counts = sections.map((section) => columns.get(section.id)?.length ?? 0);
   const rails = collapseEmptySections(counts);
+  const visible = sections.map((section) =>
+    (columns.get(section.id) ?? []).filter((task) =>
+      matchesFilters(task, filters, meId, section.tags ?? []),
+    ),
+  );
   const selected =
     sections.find((section) => section.id === selectedSectionId) ??
+    sections.find((_, index) => visible[index].length > 0) ??
     sections.find((_, index) => counts[index] > 0) ??
     sections[0];
 
@@ -260,13 +274,34 @@ export function PlanBoard({
 
   const onCardKeyDown = (event: React.KeyboardEvent, task: TaskWithAgent) => {
     if (event.target !== event.currentTarget) return;
-    if (event.key === "Enter") {
+    if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       onOpenTask(task.id);
       return;
     }
-    if (!event.shiftKey) return;
+    if (event.altKey || event.metaKey || event.ctrlKey) return;
     const sectionIndex = sections.findIndex((s) => s.id === task.section_id);
+    if (sectionIndex < 0) return;
+    // Plain arrows follow visible cards. Shift + arrows reorder the full plan.
+    if (!event.shiftKey) {
+      const row = visible[sectionIndex].findIndex((item) => item.id === task.id);
+      let target: TaskWithAgent | undefined;
+      if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+        target = visible[sectionIndex][row + (event.key === "ArrowDown" ? 1 : -1)];
+      } else if (!isOutline && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+        const step = event.key === "ArrowRight" ? 1 : -1;
+        for (let i = sectionIndex + step; sections[i]; i += step) {
+          if ((!isMobile && collapsed.has(sections[i].id)) || !visible[i].length) continue;
+          target = visible[i][Math.min(row, visible[i].length - 1)];
+          break;
+        }
+      }
+      if (target) {
+        event.preventDefault();
+        document.getElementById(`board-task-${target.id}`)?.focus();
+      }
+      return;
+    }
     if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
       const target = sections[sectionIndex + (event.key === "ArrowRight" ? 1 : -1)];
       if (!target) return;
@@ -285,7 +320,9 @@ export function PlanBoard({
   const renderTask = (task: TaskWithAgent) => (
     <div
       key={task.id}
+      id={`board-task-${task.id}`}
       role="group"
+      aria-description="Use arrow keys to browse, Enter to open, or Shift and arrow keys to move."
       aria-label={task.title}
       draggable
       tabIndex={0}
@@ -310,7 +347,11 @@ export function PlanBoard({
       onClick={() => onOpenTask(task.id)}
       onKeyDown={(event) => onCardKeyDown(event, task)}
       className={cn(
-        "cursor-pointer rounded-xl outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30",
+        "relative scroll-mt-24 cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:scroll-mt-36",
+        draggedTaskId &&
+          draggedTaskId !== task.id &&
+          overTask === task.id &&
+          "before:absolute before:-top-1.5 before:inset-x-0 before:h-1 before:rounded-full before:bg-primary",
         draggedTaskId === task.id && "opacity-40",
         activeTaskId === task.id && "ring-2 ring-primary",
       )}
@@ -340,7 +381,8 @@ export function PlanBoard({
 
   const renderSection = (section: PlanSection, index: number, wide: boolean) => {
     const mine = columns.get(section.id) ?? [];
-    const shown = mine.filter((task) => matchesFilters(task, filters, meId, section.tags ?? []));
+    const shown = visible[index];
+    const blocked = shown.filter((task) => task.status === "blocked").length;
     const progress = progressOf(mine);
     const color = sectionColor(section.color, index);
     const isEmpty = mine.length === 0;
@@ -354,20 +396,23 @@ export function PlanBoard({
       <div
         key={section.id}
         id={`col-${section.id}`}
-        style={{ borderTopColor: color }}
         className={cn(
-          "flex shrink-0 flex-col gap-2.5 rounded-[14px] border border-t-[3px] bg-surface p-3 transition-colors",
+          "flex shrink-0 flex-col gap-2 rounded-xl border bg-surface p-2 transition-colors",
           wide
             ? "w-[min(760px,100%)]"
-            : "w-[304px] max-md:w-[calc(100vw-3.5rem)] max-md:max-w-[26rem] max-md:snap-start",
+            : "w-[316px] max-md:w-[calc(100vw-3.5rem)] max-md:max-w-[26rem] max-md:snap-start",
           "max-md:scroll-mt-[calc(var(--plan-toolbar-h,0px)+4rem)]",
           hovered && "border-primary bg-accent/60",
           draggedSectionId === section.id && "opacity-50",
         )}
         {...overSectionProps(section.id)}
       >
-        <div className="relative flex flex-col gap-2 px-1 pb-0.5">
-          <div className="flex items-center gap-1.5">
+        <div className="-mt-2 flex flex-col gap-1.5 rounded-t-xl bg-surface px-1 pt-2 pb-1 md:sticky md:top-0 md:z-10">
+          <div className="group/header flex items-center gap-1.5">
+            <span
+              className="size-2.5 shrink-0 rounded-full md:hidden"
+              style={{ backgroundColor: color }}
+            />
             <button
               type="button"
               draggable
@@ -391,15 +436,22 @@ export function PlanBoard({
                   actions.shiftSection(section.id, event.key === "ArrowLeft" ? -1 : 1);
                 }
               }}
-              className="-ml-1 cursor-grab rounded p-0.5 text-muted-foreground/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing max-md:hidden"
+              className="-ml-1 cursor-grab rounded p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing max-md:hidden"
             >
               <GripVertical className="h-4 w-4" aria-hidden="true" />
             </button>
-            <h3 className="min-w-0 flex-1 font-display text-[21px] font-normal leading-tight max-md:break-words">
+            <h3 className="min-w-0 flex-1 text-[15px] font-semibold leading-snug [overflow-wrap:anywhere]">
               {section.title}
             </h3>
-            <CopyIdButton id={section.id} label="section" className="max-md:hidden" />
-            <span className="text-xs tabular-nums text-muted-foreground max-md:text-[13px]">
+            <CopyIdButton
+              id={section.id}
+              label="section"
+              className="opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100 max-md:hidden"
+            />
+            <span
+              title={`${progress.done} of ${progress.total} tasks complete`}
+              className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground"
+            >
               {progress.done}/{progress.total}
             </span>
             {!wide && rails && isEmpty ? (
@@ -415,6 +467,17 @@ export function PlanBoard({
                 }
               >
                 Collapse
+              </button>
+            ) : null}
+            {!wide && !isEmpty && !isMobile ? (
+              <button
+                type="button"
+                aria-label={`Collapse ${section.title}`}
+                title="Collapse column"
+                onClick={() => toggleIn(setCollapsed, section.id)}
+                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <FoldHorizontal className="size-3.5" aria-hidden="true" />
               </button>
             ) : null}
             <DropdownMenu>
@@ -469,46 +532,56 @@ export function PlanBoard({
               style={{ width: `${progress.percent}%`, backgroundColor: color }}
             />
           </span>
-          {sectionTags.length > 0 ? (
-            <div className="flex flex-wrap gap-1">
-              {sectionTags.map((tag) => (
-                <TagChip
-                  key={tag}
-                  tag={tag}
-                  active={filters.tag === tag}
-                  onClick={onTagFilter ? () => onTagFilter(tag) : undefined}
-                />
-              ))}
-            </div>
-          ) : null}
-          {hasAbout ? (
-            <details className="text-muted-foreground" open={mine.length === 0}>
-              <summary className="cursor-pointer select-none text-xs hover:text-foreground max-md:flex max-md:min-h-10 max-md:items-center max-md:text-[13px]">
-                About this section
-              </summary>
-              <dl className="mt-1.5 flex max-h-72 flex-col gap-2 overflow-auto rounded-md bg-muted/40 p-2 text-xs leading-relaxed text-foreground/80">
-                {section.description ? (
-                  <div>
-                    <dt className="font-medium text-foreground">What it covers</dt>
-                    <dd className="whitespace-pre-wrap break-words">{section.description}</dd>
-                  </div>
-                ) : null}
-                {section.goals ? (
-                  <div>
-                    <dt className="font-medium text-foreground">Goals</dt>
-                    <dd className="whitespace-pre-wrap break-words">{section.goals}</dd>
-                  </div>
-                ) : null}
-                {section.intentions ? (
-                  <div>
-                    <dt className="font-medium text-foreground">Intentions</dt>
-                    <dd className="whitespace-pre-wrap break-words">{section.intentions}</dd>
-                  </div>
-                ) : null}
-              </dl>
-            </details>
-          ) : null}
         </div>
+        {shown.length < mine.length || blocked > 0 ? (
+          <div className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
+            {shown.length < mine.length && (
+              <span>
+                {shown.length} of {mine.length} shown
+              </span>
+            )}
+            {blocked > 0 && <span className="font-medium text-destructive">{blocked} blocked</span>}
+          </div>
+        ) : null}
+        {sectionTags.length > 0 ? (
+          <div className="flex flex-wrap gap-1">
+            {sectionTags.map((tag) => (
+              <TagChip
+                key={tag}
+                tag={tag}
+                active={filters.tag === tag}
+                onClick={onTagFilter ? () => onTagFilter(tag) : undefined}
+              />
+            ))}
+          </div>
+        ) : null}
+        {hasAbout ? (
+          <details className="text-muted-foreground" open={mine.length === 0}>
+            <summary className="cursor-pointer select-none text-xs hover:text-foreground max-md:flex max-md:min-h-10 max-md:items-center max-md:text-[13px]">
+              About this section
+            </summary>
+            <dl className="mt-1.5 flex max-h-72 flex-col gap-2 overflow-auto rounded-md bg-muted/40 p-2 text-xs leading-relaxed text-foreground/80">
+              {section.description ? (
+                <div>
+                  <dt className="font-medium text-foreground">What it covers</dt>
+                  <dd className="whitespace-pre-wrap break-words">{section.description}</dd>
+                </div>
+              ) : null}
+              {section.goals ? (
+                <div>
+                  <dt className="font-medium text-foreground">Goals</dt>
+                  <dd className="whitespace-pre-wrap break-words">{section.goals}</dd>
+                </div>
+              ) : null}
+              {section.intentions ? (
+                <div>
+                  <dt className="font-medium text-foreground">Intentions</dt>
+                  <dd className="whitespace-pre-wrap break-words">{section.intentions}</dd>
+                </div>
+              ) : null}
+            </dl>
+          </details>
+        ) : null}
 
         {shown.map(renderTask)}
 
@@ -628,7 +701,7 @@ export function PlanBoard({
                 />
                 <span className="line-clamp-2 min-w-0 flex-1 leading-snug">{section.title}</span>
                 <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                  {counts[index]}
+                  {visible[index].length}
                 </span>
               </button>
             );
@@ -689,7 +762,9 @@ export function PlanBoard({
                   style={{ backgroundColor: sectionColor(section.color, index) }}
                 />
                 <span className="max-w-[9rem] truncate">{section.title}</span>
-                <span className="text-xs tabular-nums text-muted-foreground">{counts[index]}</span>
+                <span className="text-xs tabular-nums text-muted-foreground">
+                  {visible[index].length}
+                </span>
               </button>
             );
           })}
@@ -699,23 +774,28 @@ export function PlanBoard({
         id="board-scroll"
         className="min-h-0 flex-1 overflow-auto max-md:flex-none max-md:snap-x max-md:snap-mandatory max-md:scroll-px-4 max-md:overscroll-x-contain"
       >
-        <div className="flex min-h-full items-start gap-4 px-4 py-5 max-md:gap-3 max-md:pb-24 md:px-8 md:pb-8">
+        <div className="flex min-h-full items-start gap-3 px-4 py-4 max-md:pb-24 md:px-6 md:pb-8">
           {sections.map((section, index) => {
             const mine = columns.get(section.id) ?? [];
-            const rail = rails && mine.length === 0 && !openEmpty.has(section.id);
+            const folded = !isMobile && collapsed.has(section.id);
+            const rail = folded || (rails && mine.length === 0 && !openEmpty.has(section.id));
+            const expand = () => {
+              if (folded) toggleIn(setCollapsed, section.id);
+              if (!mine.length) setOpenEmpty((current) => new Set(current).add(section.id));
+            };
             return (
               <div key={section.id} className="contents">
                 {rail ? (
                   <button
                     type="button"
                     id={`col-${section.id}`}
-                    title={`${section.title}, empty`}
-                    aria-label={`${section.title}, empty`}
-                    onClick={() => setOpenEmpty((current) => new Set(current).add(section.id))}
+                    title={`Expand ${section.title}`}
+                    aria-label={folded ? `Expand ${section.title}` : `${section.title}, empty`}
+                    onClick={expand}
                     onDragOver={overSectionProps(section.id).onDragOver}
                     onDragLeave={overSectionProps(section.id).onDragLeave}
                     onDrop={(event) => {
-                      setOpenEmpty((current) => new Set(current).add(section.id));
+                      expand();
                       dropOnSection(event, section.id);
                     }}
                     className={cn(
@@ -727,7 +807,7 @@ export function PlanBoard({
                       className="h-2 w-2 rounded-full"
                       style={{ backgroundColor: sectionColor(section.color, index) }}
                     />
-                    <span className="text-xs">0</span>
+                    <span className="text-xs tabular-nums">{visible[index].length}</span>
                     <span className="max-h-44 truncate text-[13px] [writing-mode:vertical-rl]">
                       {section.title}
                     </span>
