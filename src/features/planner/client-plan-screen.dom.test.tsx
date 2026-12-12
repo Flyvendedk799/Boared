@@ -137,6 +137,26 @@ beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);
 
 describe("ClientPlanScreen", () => {
+  it("walks visible tasks without moving unsent answers or questions to another task", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<ClientPlanScreen planId="plan-1" />);
+    await user.click(await screen.findByRole("button", { name: "Answer now" }));
+    await user.type(screen.getByLabelText(/Your answer:/), "Friday");
+    await user.type(screen.getByLabelText("Ask us a question"), "When?");
+    expect(screen.getByRole("button", { name: "Previous task" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Next task" }));
+    expect(screen.getByRole("dialog")).toHaveAccessibleName("Forbindelsen holder sig selv i gang");
+    expect(screen.getByLabelText("Ask us a question")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Next task" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Previous task" }));
+    expect(screen.getByLabelText(/Your answer:/)).toHaveValue("Friday");
+    expect(screen.getByLabelText("Ask us a question")).toHaveValue("When?");
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await user.selectOptions(screen.getByLabelText("Filter tasks"), "answer");
+    await user.click(screen.getByRole("button", { name: "Answer now" }));
+    expect(screen.getByRole("button", { name: "Next task" })).toBeDisabled();
+  });
+
   it("opens an English answer form without translating the client's question", async () => {
     renderWithQuery(<ClientPlanScreen planId="plan-1" />);
     await userEvent.click(await screen.findByRole("button", { name: "Answer now" }));
@@ -165,6 +185,7 @@ describe("ClientPlanScreen", () => {
     const search = screen.getByRole("searchbox");
     await user.type(search, "HVOR");
     expect(screen.getByText("Matching tasks: 1")).toBeVisible();
+    expect(screen.getByText("Hvor", { selector: "mark" })).toBeVisible();
     await user.type(search, "zzz");
     expect(screen.getByText("No matching tasks")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Clear filters" }));

@@ -1,3 +1,4 @@
+import { taskGroups } from "./task-list-model";
 import { describe, expect, it } from "vitest";
 import type { PlanWithSections, TaskWithAgent } from "@/data";
 import {
@@ -377,5 +378,27 @@ describe("moving sections", () => {
 
   it("ignores a section that is not on the plan", () => {
     expect(applySectionMove(plan, "nope", "s1")).toBe(plan);
+  });
+});
+
+describe("task list reading order", () => {
+  it("groups shared work once and sorts inside groups without rewriting the plan", () => {
+    const shared = { assigned_user_id: "u1", assigned_agent_id: "a1" };
+    const plan = planOf({
+      Build: [
+        task("first", "Build", 1, { ...shared, title: "Task 12", priority: "low" }),
+        task("second", "Build", 2, { title: "Task 3", priority: "critical" }),
+      ],
+      Release: [task("third", "Release", 1, { ...shared, title: "Task 2", priority: "high" })],
+    });
+    const groups = taskGroups(plan, NO_FILTERS, null, "assignee", "title");
+    expect(groups.map((g) => g.rows.map((r) => r.task.id))).toEqual([
+      ["second"],
+      ["third", "first"],
+    ]);
+    expect(
+      taskGroups(plan, NO_FILTERS, null, "status", "priority")[0].rows.map((r) => r.task.id),
+    ).toEqual(["second", "third", "first"]);
+    expect(boardOrder(plan, NO_FILTERS, null)).toEqual(["first", "second", "third"]);
   });
 });

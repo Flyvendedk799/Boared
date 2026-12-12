@@ -26,7 +26,7 @@ import { useImportOpenTickets } from "./import-tickets-button";
 import { PlanActivityPanel } from "./plan-activity-panel";
 import { PlanAiMenu, TaskAiMenu, useAutoEnrich } from "./ai-plan-actions";
 import { PlanTaskList } from "./plan-task-list";
-import { taskGroups, type GroupBy } from "./task-list-model";
+import { taskGroups, type GroupBy, type ListSort } from "./task-list-model";
 import { PlanBoard } from "./plan-board";
 import { PlanDeleteDialog } from "./plan-delete-dialog";
 import { NewTaskDialog, SectionDialog, DIALOG_CONTENT, DIALOG_TITLE } from "./plan-dialogs";
@@ -185,6 +185,7 @@ function PlanScreenBody({
     }
     return tasks.length >= 12 ? "list" : defaultBoardLayout(plan.sections.length);
   });
+  const [listSort, setListSort] = useState<ListSort>("plan");
   const [groupBy, setGroupBy] = useState<GroupBy>("status");
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   function chooseLayout(next: PlanLayout) {
@@ -213,8 +214,8 @@ function PlanScreenBody({
   });
 
   const groups = useMemo(
-    () => (layout === "list" ? taskGroups(plan, filters, meId, groupBy) : null),
-    [plan, filters, meId, groupBy, layout],
+    () => (layout === "list" ? taskGroups(plan, filters, meId, groupBy, listSort) : null),
+    [plan, filters, meId, groupBy, layout, listSort],
   );
   const order = useMemo(
     () =>
@@ -398,9 +399,12 @@ function PlanScreenBody({
             />
           ) : layout === "list" ? (
             <PlanTaskList
+              term={filters.q.trim().toLowerCase()}
               groups={groups ?? []}
               collapsed={collapsed}
               setCollapsed={setCollapsed}
+              sort={listSort}
+              onSort={setListSort}
               by={groupBy}
               onGroup={setGroupBy}
               onOpen={onTaskChange}

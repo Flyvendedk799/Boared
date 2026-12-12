@@ -1,17 +1,24 @@
+import { taskTextMatch } from "./task-search";
+import { TaskMatch } from "./task-match";
+import { useState } from "react";
 import { Bot, ChevronRight, CircleHelp, ListChecks, UserRound } from "lucide-react";
-import { PersonAvatar, personName } from "@/components/person-avatar";
+import { PersonAvatar } from "@/components/person-avatar";
 import { plainTitle } from "@/lib/board-view";
 import { questionCounts } from "@/lib/plan-fields";
-import { stepsProgress } from "@/lib/plan-markdown";
+import { readTaskOutline, stepsProgress } from "@/lib/plan-markdown";
 import { cn } from "@/lib/utils";
 import { PRIORITY_STYLE, STATUS_STYLE, pluralize } from "./plan-model";
-import type { GroupBy, TaskGroup } from "./task-list-model";
+import { taskOwner, type GroupBy, type TaskGroup, type ListSort } from "./task-list-model";
 
 function TaskRow({
+  term,
   row,
+  detailed,
   by,
   onOpen,
 }: {
+  detailed: boolean;
+  term: string;
   row: TaskGroup["rows"][number];
   by: GroupBy;
   onOpen: (id: string) => void;
@@ -22,13 +29,14 @@ function TaskRow({
   const title = plainTitle(task.title);
   const steps = stepsProgress(task.steps ?? []);
   const questions = questionCounts(task.questions).open;
-  const owner =
-    [
-      task.assigned_user_id && personName(task.assigned_user),
-      task.assigned_agent_id && (task.assigned_agent?.name || "Agent"),
-    ]
-      .filter(Boolean)
-      .join(" · ") || "Unassigned";
+  const match = taskTextMatch(task, task.description, term);
+  const owner = taskOwner(task);
+  const summary = detailed ? readTaskOutline(task.description).body : "";
+  const next = detailed ? task.steps?.find((step) => !step.done) : null;
+  const question = detailed
+    ? (task.questions?.find((q) => q.status === "open" && q.blocking) ??
+      task.questions?.find((q) => q.status === "open"))
+    : null;
   return (
     <button
       type="button"
@@ -51,12 +59,35 @@ function TaskRow({
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span
           className={cn(
-            "line-clamp-2 break-words text-sm font-medium text-foreground md:truncate md:block",
+            "break-words text-sm font-medium text-foreground",
+            !detailed && "line-clamp-2 md:truncate md:block",
             task.status === "done" && "text-muted-foreground",
           )}
         >
           {title}
         </span>
+        {match && <TaskMatch text={match} term={term} />}
+        {summary && !match && (
+          <span className="line-clamp-2 break-words leading-relaxed">{plainTitle(summary)}</span>
+        )}
+        {question && (
+          <span className="line-clamp-2 break-words text-foreground">
+            <span className="font-medium">
+              {question.blocking ? "Blocking question" : "Question"} ·{" "}
+            </span>
+            {question.body}
+          </span>
+        )}
+        {next && <span className="line-clamp-2 break-words">Next · {next.text}</span>}
+        {detailed && Boolean(task.labels?.length) && (
+          <span className="flex flex-wrap gap-1">
+            {task.labels.map((tag) => (
+              <span key={tag} className="rounded border px-1.5 py-0.5 text-[11px] break-all">
+                {tag}
+              </span>
+            ))}
+          </span>
+        )}
         <span className="flex min-w-0 items-center gap-2 md:hidden">
           <span className="truncate">{by === "status" ? section : status.label}</span>
           {by !== "priority" && <span className="shrink-0">{priority.label}</span>}
@@ -111,7 +142,10 @@ function TaskRow({
 }
 
 export function PlanTaskList({
+  term,
   groups,
+  sort,
+  onSort,
   collapsed,
   setCollapsed,
   by,
@@ -120,7 +154,10 @@ export function PlanTaskList({
   onReset,
   total,
 }: {
+  term: string;
   groups: TaskGroup[];
+  sort: ListSort;
+  onSort: (sort: ListSort) => void;
   collapsed: Set<string>;
   setCollapsed: (ids: Set<string>) => void;
   by: GroupBy;
@@ -129,28 +166,53 @@ export function PlanTaskList({
   onReset: () => void;
   total: number;
 }) {
+  const [detailed, setDetailed] = useState(false);
   const count = groups.reduce((n, g) => n + g.rows.length, 0);
   return (
     <div data-task-list="" className="min-h-0 flex-1 pb-24 md:overflow-y-auto md:pb-8">
-      <div className="flex items-center justify-between gap-2 px-4 py-2 text-xs text-muted-foreground md:px-8">
-        <span role="status">
+      <div className="flex flex-wrap items-center gap-2 px-4 py-2 text-xs text-muted-foreground md:px-8">
+        <span role="status" className="mr-auto">
           {count === total ? pluralize(count, "task") : count + " of " + pluralize(total, "task")}
         </span>
-        <label className="flex items-center gap-2">
-          Group by
-          <select
-            className="h-9 rounded-md border bg-card px-2 font-medium text-foreground"
-            value={by}
-            onChange={(event) => {
-              setCollapsed(new Set());
-              onGroup(event.target.value as GroupBy);
-            }}
-          >
-            <option value="status">Status</option>
-            <option value="section">Section</option>
-            <option value="priority">Priority</option>
-          </select>
-        </label>
+        <button
+          type="button"
+          aria-pressed={detailed}
+          className="rounded-md border px-2.5 h-9 aria-pressed:bg-accent aria-pressed:text-foreground"
+          onClick={() => setDetailed((value) => !value)}
+        >
+          Show details
+        </button>
+        <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-between">
+          <label className="flex items-center gap-2">
+            Group by
+            <select
+              className="h-9 rounded-md border bg-card px-2 font-medium text-foreground"
+              value={by}
+              onChange={(event) => {
+                setCollapsed(new Set());
+                onGroup(event.target.value as GroupBy);
+              }}
+            >
+              <option value="status">Status</option>
+              <option value="section">Section</option>
+              <option value="priority">Priority</option>
+              <option value="assignee">Assignee</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-2">
+            Sort by
+            <select
+              className="h-9 rounded-md border bg-card px-2 font-medium text-foreground"
+              value={sort}
+              onChange={(event) => onSort(event.target.value as ListSort)}
+            >
+              <option value="plan">Plan order</option>
+              <option value="priority">Priority</option>
+              <option value="title">Title</option>
+              <option value="questions">Questions</option>
+            </select>
+          </label>
+        </div>
       </div>
       {!count && (
         <div className="py-12 text-center text-sm text-muted-foreground">
@@ -197,7 +259,14 @@ export function PlanTaskList({
             </h3>
             {!closed &&
               group.rows.map((row) => (
-                <TaskRow key={row.task.id} row={row} by={by} onOpen={onOpen} />
+                <TaskRow
+                  term={term}
+                  detailed={detailed}
+                  key={row.task.id}
+                  row={row}
+                  by={by}
+                  onOpen={onOpen}
+                />
               ))}
           </section>
         );

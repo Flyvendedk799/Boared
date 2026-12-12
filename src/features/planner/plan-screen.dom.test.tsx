@@ -325,6 +325,27 @@ describe("PlanScreen", () => {
     );
   });
 
+  it("reads next steps inline and groups the list by owner", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(await screen.findByRole("button", { name: "List" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Group by" }), "assignee");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Sort by" }), "title");
+    const agent = screen.getByRole("region", { name: "Claude Code" });
+    expect(within(agent).queryByText(/Persist dismissal/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Show details" }));
+    expect(within(agent).getByText(/Persist dismissal/)).toBeInTheDocument();
+    expect(within(agent).queryByText(/Checklist component/)).toBeNull();
+    expect(
+      within(screen.getByRole("region", { name: "Unassigned" })).getByText("Fix Safari upload"),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search tasks" }), {
+      target: { value: "checklist component" },
+    });
+    expect(screen.getByText("Checklist component", { selector: "mark" })).toBeInTheDocument();
+    expect(screen.queryByText("Fix Safari upload")).toBeNull();
+  });
+
   it("searches task titles", async () => {
     const user = userEvent.setup();
     renderScreen();
